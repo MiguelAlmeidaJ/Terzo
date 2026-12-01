@@ -2,10 +2,10 @@
    Mesma coleção "meetings" de sempre (Painel, Meu dia e página do cliente leem daqui).
    Campos usados: title, kind, clientId, scope, when (AAAA-MM-DDTHH:MM), dur (min), status, place, memberIds (1º = responsável),
    notes, priority; novos e opcionais: mode (Presencial/Online/Interna), link. */
-const AG_H0=7,AG_H1=21,AG_RH=26;const AG_TEAM=['Design','Audiovisual','Relacionamento','Comercial','Copywriting','Social media'];
+const AG_H0=7,AG_H1=21,AG_RH=36;const AG_TEAM=['Design','Audiovisual','Relacionamento','Comercial','Copywriting','Social media'];
 const AG_KINDS=[...new Set(['Reunião com cliente','Visita da carteira','Visita comercial','Captação / gravação','Captação de conteúdo','Gravação','Aprovação de conteúdo','Alinhamento de projeto','Reunião interna','Reunião de equipe','Alinhamento de equipe',...KINDS_EXT,...KINDS_INT,'Outro'])];
 Object.assign(ui,{agMode:'semana',agDate:today(),agWho:'all',agClient:'all',agKind:'all',agCx:false,agList:'prox'});
-const agSeeAll=()=>isLeader()||myMember()?.area==='Comercial';
+const agSeeAll=()=>true; // Todos podem consultar os compromissos do time; permissões de edição permanecem em agCanEdit.
 const mS=m=>parseD(m.when);const mDur=m=>Math.max(15,+m.dur||60);const mE=m=>{const d=mS(m);return d?new Date(d.getTime()+mDur(m)*6e4):null};
 const hm=d=>pad(d.getHours())+':'+pad(d.getMinutes());
 const agMon=d=>{const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());return addD(x,-((x.getDay()+6)%7))};
@@ -30,7 +30,7 @@ const agTop=d=>Math.max(0,((d.getHours()*60+d.getMinutes())-AG_H0*60)/30*AG_RH);
 .ag-ld[aria-pressed="true"]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
 .ag-ld .av{width:26px;height:26px;font-size:10.5px}.ag-ld small{color:var(--muted)}.ag-ld i{display:block;width:44px;height:4px;border-radius:2px;background:var(--surface-2);overflow:hidden}.ag-ld i b{display:block;height:100%;background:var(--ink)}
 .ag-wrap{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
-.ag-scroll{overflow:auto;max-height:min(70vh,760px);position:relative}
+.ag-scroll{overflow:auto;max-height:min(82vh,1040px);min-height:560px;position:relative}
 .ag-grid{display:grid;min-width:100%;position:relative}
 .ag-head{position:sticky;top:0;z-index:4;background:var(--surface);border-bottom:1px solid var(--line);display:contents}
 .ag-hc{position:sticky;top:0;z-index:4;background:var(--surface);border-bottom:1px solid var(--line);border-left:1px solid var(--line);padding:10px 10px;min-width:0;display:flex;align-items:center;gap:8px;text-align:left;color:inherit;border-top:0;border-right:0}
@@ -105,7 +105,7 @@ function vAgenda(){const mode=ui.agMode;const d=parseD(ui.agDate)||new Date();co
  else if(mode==='mes')label=MN[d.getMonth()].replace(/^./,x=>x.toUpperCase())+' de '+d.getFullYear();else label=ui.agList==='pass'?'Realizados':'Próximos';
  const all=agSeeAll();const kinds=[...new Set(S.meetings.map(m=>m.kind).filter(Boolean))].sort();
  const body=mode==='dia'?agDay():mode==='semana'?agWeek():mode==='mes'?agMonth():agList();
- return `<div class="head"><div><h1>Compromissos</h1><p>${all?'Agenda da equipe: quem está ocupado, quem está livre e quais clientes serão atendidos.':'Os seus compromissos. Clique em um horário livre para marcar.'}</p></div><button class="btn primary" data-act="ag-new">+ Novo compromisso</button></div>
+ return `<div class="head"><div><h1>Compromissos</h1><p>${all?'Agenda da equipe: quem está ocupado, quem está livre e quais clientes serão atendidos.':'Agenda compartilhada do time.'}</p></div><button class="btn primary" data-act="ag-new">+ Novo compromisso</button></div>
  <div class="ag-bar"><div class="ag-nav">${mode!=='lista'?`<button class="btn sm" data-act="ag-today">Hoje</button><button class="ag-ib" data-act="ag-step" data-v="-1" aria-label="Anterior">‹</button><button class="ag-ib" data-act="ag-step" data-v="1" aria-label="Próximo">›</button>`:`<div class="tabs"><button data-act="ag-list" data-v="prox" aria-selected="${ui.agList!=='pass'}">Próximos</button><button data-act="ag-list" data-v="pass" aria-selected="${ui.agList==='pass'}">Realizados</button></div>`}<b>${esc(label)}</b></div>
   <div class="row" style="gap:8px">${all?`<select class="sel" data-ag="agWho" aria-label="Integrante"><option value="all">Todos os integrantes</option>${S.members.slice().sort((a,b)=>a.name.localeCompare(b.name,'pt')).map(m=>`<option value="${m.id}" ${ui.agWho===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select>`:''}<div class="tabs" role="tablist" aria-label="Visualização">${[['dia','Dia'],['semana','Semana'],['mes','Mês'],['lista','Lista']].map(([k,l])=>`<button role="tab" data-act="ag-mode" data-v="${k}" aria-selected="${mode===k}">${l}</button>`).join('')}</div></div></div>
  <div class="ag-fl">
