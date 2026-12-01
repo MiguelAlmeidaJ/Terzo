@@ -89,7 +89,7 @@ function mdTasks(mm){const mine=S.todos.filter(t=>tkPeople(t).includes(mm.id)&&t
  const take=f=>{const L=mine.filter(t=>!used.has(t.id)&&f(t));L.forEach(t=>used.add(t.id));return L.sort((a,b)=>(a.due||'9').localeCompare(b.due||'9'))};
  const G={urg:take(t=>t.urgent&&tkFk(t)!=='cliente'&&tkFk(t)!=='aprovacao'),late:take(t=>taskState(t)==='late'&&!['cliente','aprovacao'].includes(tkFk(t))),hoje:take(t=>t.due===t0&&!['cliente','aprovacao'].includes(tkFk(t))),cli:take(t=>tkFk(t)==='cliente')};
  const rest=mine.filter(t=>!used.has(t.id)).sort((a,b)=>(a.due||'9').localeCompare(b.due||'9'));return{mine,G,rest}}
-function mdMeets(mm){const t0=today();return S.meetings.filter(m=>mS(m)&&ymd(mS(m))===t0&&(m.memberIds||[]).includes(mm.id)).sort((a,b)=>mS(a)-mS(b))}
+function mdMeets(mm){const t0=today();return S.meetings.filter(m=>mS(m)&&ymd(mS(m))===t0).sort((a,b)=>mS(a)-mS(b))}
 function mdAgenda(L){const now=new Date();const act=L.filter(m=>!mCxl(m));const cur=act.find(m=>mS(m)<=now&&mE(m)>now);const nx=act.find(m=>mS(m)>now);
  return L.length?`<div class="md-ag">${L.map(m=>{const s=mS(m),e=mE(m);const cx=mCxl(m);const done=!cx&&(m.status==='Concluído'||e<=now);const k=cx?'cx':m===cur?'now':m===nx?'next':done?'done':'';
   const lab=cx?'Cancelado':m===cur?'● Em andamento':m===nx?'Próximo':done?'Realizado':(m.status||'Agendado');const mode=m.mode||(m.clientId?'':'Interna');
@@ -112,7 +112,7 @@ function mdOps(){const active=S.clients.filter(c=>c.stage==='Fechado');const hs=
 function vMeuDia(){const mm=myMember();
  if(!mm)return `<div class="head"><div><h1>Meu Dia</h1><p>Sua agenda, suas tarefas e seus clientes em um só lugar.</p></div></div>`+(me.id&&mode==='db'?emptyBox('Vincule a sua conta para ver o seu dia','Escolha o seu nome no quadro acima. Se ele não aparecer, toque em “Conta não vinculada” no menu.'):emptyBox('“Meu Dia” funciona quando o Terzo é aberto pelo link compartilhado','Cada pessoa entra com a própria conta do Claude e o sistema reconhece quem é.'));
  const lead=isLeader();const d=new Date();const h=d.getHours();const hi=h<12?'Bom dia':h<18?'Boa tarde':'Boa noite';
- const {mine,G,rest}=mdTasks(mm);const meets=mdMeets(mm);const others=mdOthers(mm);const F=ui.mdF;
+ const {mine,G,rest}=mdTasks(mm);const meets=mdMeets(mm);const myMeets=meets.filter(m=>(m.memberIds||[]).includes(mm.id));const others=mdOthers(mm);const F=ui.mdF;
  const myCl=S.clients.filter(c=>c.stage!=='Perdido'&&relDesigner(c)===mm.id);
  const crs=S.creatives.filter(c=>c.memberId===mm.id&&['Em criação','Ajustes solicitados','Em aprovação'].includes(c.status));
  const K=(k,l,n,cls)=>`<button class="md-k ${n&&cls?cls:''}" data-act="md-f" data-v="${k}" aria-pressed="${F===k}"><b>${n}</b>${l}</button>`;
@@ -125,13 +125,13 @@ function vMeuDia(){const mm=myMember();
  return `<div class="md-head"><div><h1>${hi}, ${esc(mm.name.split(' ')[0])}</h1><p>${WDF[d.getDay()].replace(/^./,x=>x.toUpperCase())}, ${d.getDate()} de ${MN[d.getMonth()]} · ${esc(mm.role||mm.area||'')}</p></div>
   <div class="row"><button class="btn" data-act="profile" data-id="${mm.id}">Meu perfil e foto</button></div></div>
  <div class="md-search">${svg('search')}<input id="md-q" type="search" placeholder="Pesquisar cliente, empresa ou projeto..." value="${esc(ui.mdQ)}" autocomplete="off" aria-label="Pesquisar cliente, empresa ou projeto">${mdSearch()}</div>
- <div class="md-kpis" role="group" aria-label="Resumo do dia">${K('agenda','compromissos hoje',meets.filter(m=>!mCxl(m)).length)}${K('abertas','tarefas em aberto',mine.length)}${K('urg','urgentes',G.urg.length,'hot')}${K('late','atrasadas',mine.filter(t=>taskState(t)==='late'&&!['cliente','aprovacao'].includes(tkFk(t))).length,'hot')}${K('cli','aguardando cliente',G.cli.length,'warn')}${F!=='all'?'<button class="md-k" data-act="md-f" data-v="all">Limpar filtro ✕</button>':''}</div>
+ <div class="md-kpis" role="group" aria-label="Resumo do dia">${K('agenda','compromissos hoje',myMeets.filter(m=>!mCxl(m)).length)}${K('abertas','tarefas em aberto',mine.length)}${K('urg','urgentes',G.urg.length,'hot')}${K('late','atrasadas',mine.filter(t=>taskState(t)==='late'&&!['cliente','aprovacao'].includes(tkFk(t))).length,'hot')}${K('cli','aguardando cliente',G.cli.length,'warn')}${F!=='all'?'<button class="md-k" data-act="md-f" data-v="all">Limpar filtro ✕</button>':''}</div>
  <div class="md-grid"><div class="md-col">
   ${F!=='agenda'?`<section class="md-card" id="md-tasks"><header><h2>Minhas tarefas</h2><button class="lnk" data-act="nav" data-v="tarefas">Ver todas ›</button></header>${tasksHtml}</section>`:''}
   ${others.length&&F==='all'?`<section class="md-card"><header><h2>Outras pendências</h2><small>aprovações, calendários e contatos</small></header><div>${others.map(x=>`<button class="md-o" data-act="${x.act[0]}" data-id="${esc(x.act[1])}" ${x.act[2]?`data-v="${esc(x.act[2])}"`:''}><span style="min-width:0"><b style="font-weight:600">${esc(x.t)}</b><small>${esc(x.k)}${x.c?' · '+esc(cName(x.c)):''}${x.extra?' · '+esc(x.extra):''}</small></span><span class="when ${x.late?'late':''}">${x.late?'atrasado':x.time?x.time:''}</span></button>`).join('')}</div></section>`:''}
   ${lead&&F==='all'?mdTeam():''}
  </div><div class="md-col">
-  <section class="md-card" id="md-agenda"><header><h2>Compromissos de hoje</h2><button class="lnk" data-act="nav" data-v="agenda">Agenda completa ›</button></header>${mdAgenda(meets)}</section>
+  <section class="md-card" id="md-agenda"><header><h2>Compromissos do time</h2><button class="lnk" data-act="nav" data-v="agenda">Agenda completa ›</button></header>${mdAgenda(meets)}</section><section class="md-card"><header><h2>Meus compromissos</h2></header>${mdAgenda(myMeets)}</section>
   ${myCl.length?`<section class="md-card"><header><h2>Meus clientes</h2><button class="lnk" data-act="nav" data-v="clientes">Carteira ›</button></header><div class="md-cl">${myCl.slice(0,12).map(c=>`<button data-act="st-open" data-id="${c.id}">${clientLogo(c,28)}<span>${esc(c.name)}</span></button>`).join('')}</div></section>`:''}
   ${crs.length?`<section class="md-card"><header><h2>Meus criativos em andamento</h2><small>${crs.length}</small></header><div class="mini" style="flex-wrap:wrap">${crs.slice(0,10).map(x=>`<button data-act="open-creative" data-id="${x.id}" title="${esc(x.title)} · ${esc(x.status)}" style="${x.status==='Ajustes solicitados'?'outline:2px solid var(--crit)':''}">${crKind(x)==='img'?`<img src="${esc(crUrl(x))}" alt="" loading="lazy">`:kindLabel[crKind(x)]}</button>`).join('')}</div></section>`:''}
  </div></div>
