@@ -38,7 +38,7 @@ export class DocumentsController {
     this.events.broadcast(body.coll, body.id, body.data);
     if (body.coll === 'members' && body.data.disabled && typeof body.data.accountId === 'string')
       this.events.kick(body.data.accountId);
-    return { ok: true };
+    return { ok: true, data: body.data };
   }
 
   @Post('db/delete')
@@ -48,6 +48,11 @@ export class DocumentsController {
     if (!this.access.validCollection(body?.coll) || !segmentPattern.test(String(body?.id || ''))) throw new BadRequestException('invalid_argument');
     if (!this.access.can(user, `${body.coll}/${body.id}`, 'write')) throw new ForbiddenException('permission_denied');
     if (body.coll === 'members' && this.access.level(user) < 3) throw new ForbiddenException('permission_denied');
+    if (body.coll === 'todos' && this.access.level(user) < 3) {
+      const member = user.memberId ? await this.prisma.document.findUnique({ where: { collection_id: { collection: 'members', id: user.memberId } } }) : null;
+      const record = member?.data as Record<string, unknown> | undefined;
+      if (!record || record.disabled || record.accountId !== user.id || !(record.leader === true || record.admin === true)) throw new ForbiddenException('only_leadership_can_delete_tasks');
+    }
     const deletedMember = body.coll === 'members'
       ? await this.prisma.document.findUnique({ where: { collection_id: { collection: body.coll, id: body.id } } })
       : null;
