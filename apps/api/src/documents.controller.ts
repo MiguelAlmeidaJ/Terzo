@@ -80,8 +80,7 @@ export class DocumentsController {
       if (target && (!active.has(target) || active.get(target)?.disabled)) throw new BadRequestException('invalid_or_inactive_client_owner');
       if (target && key === 'videoEditorId') {
         const person = active.get(target)!;
-        if (!String(person.area || '').toLowerCase().includes('audiovisual') &&
-            !/otávio|leonardo|bruno/i.test(String(person.name || '')))
+        if (!/audiovisual|design/i.test(String(person.area || '').toLowerCase()))
           throw new BadRequestException('video_editor_not_eligible');
       }
     }
@@ -116,8 +115,7 @@ export class DocumentsController {
         if (ids.some((memberId: string) => !active.has(memberId) || active.get(memberId)?.disabled)) throw new BadRequestException('invalid_task_member');
         for (const editorId of [data.videoEditorId, data.editor2Id].filter(Boolean)) {
           const member = active.get(editorId)!;
-          if (!String(member.area || '').toLowerCase().includes('audiovisual') &&
-              !/otávio|leonardo|bruno/i.test(String(member.name || '')))
+          if (!/audiovisual|design/i.test(String(member.area || '').toLowerCase()))
             throw new BadRequestException('video_editor_not_eligible');
         }
         if (Array.isArray(data.assigneeIds)) data.assigneeIds = [...new Set(data.assigneeIds.filter((v: unknown) => v !== data.assigneeId))];
