@@ -202,7 +202,7 @@ async function calMove(id,to,note){const c=byId('calendars',id);if(!c||c.stage==
  if(to==='validacao')sysPost(`📅 **${actor()}** enviou o calendário de **${cName(c.clientId)}** (${calMonthL(c.month)}) para validação`,{act:'cal-open',id})}
 
 /* ---------- formulários ---------- */
-function calForm(c,pre){const isNew=!c;const base=c||{month:ui.calMonth,stage:'pendente',...(pre||{})};
+function calForm(c,pre){const isNew=!c;const base=c||{month:ui.calMonth==='all'?thisMonth():ui.calMonth,stage:'pendente',...(pre||{})};
  const mo=[{v:'',l:'A definir'},...S.members.filter(m=>m.area!=='Comercial'||calPeople(base).includes(m.id)).sort((a,b)=>a.name.localeCompare(b.name,'pt')).map(m=>({v:m.id,l:m.name+' · '+m.area}))];
  const values={...base,artId:!base.artId||calSame(base)?'__same':base.artId,stage:base.stage};
  const fields=[];
@@ -235,7 +235,7 @@ function calSuggest(cl,month){const [y,m]=month.split('-').map(Number);const pre
  const mt=String(cl.packageNotes||'').match(/Calend[áa]rio:\s*([^·\n]+)/i);if(!mt)return null;const nm=calNorm(mt[1]);
  const mem=S.members.find(x=>calNorm(x.name)===nm)||S.members.find(x=>nm&&calNorm(x.name).startsWith(nm.split(' ')[0])&&calNorm(x.name).split(' ').pop()===nm.split(' ').pop());
  return mem?{copyId:mem.id,artId:mem.id,from:'designer do calendário no cadastro do cliente'}:null}
-function calGenModal(){if(!isAdmin())return;const month=ui.calMonth;
+function calGenModal(){if(!isAdmin())return;const month=ui.calMonth==='all'?thisMonth():ui.calMonth;
  const cls=S.clients.filter(x=>x.stage==='Fechado').sort((a,b)=>a.name.localeCompare(b.name,'pt'));
  const mo=S.members.filter(m=>m.area!=='Comercial').sort((a,b)=>a.name.localeCompare(b.name,'pt'));
  const rows=cls.map(cl=>{const ex=byId('calendars',calId(cl.id,month));const sg=ex?null:calSuggest(cl,month);const scheduled=calBuildPosts(cl,month).length;
@@ -295,7 +295,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
  case'cal-dlv':{const c=byId('calendars',id);if(!c||!(calCanEdit(c)))return;if(c.stage!=='validacao'||!c.approvedAt){toast('Registre a entrega depois da aprovação da validação final.');return}const d=$('#cal-dlv')?.value||today();b.disabled=true;const mm=myMember();
   await calSave(c,{stage:'entregue',doneAt:d,deliveredBy:mm?.id||''},{k:'entregue',from:'validacao',to:'entregue',note:note()});toast('Entrega registrada · '+cName(c.clientId));
   sysPost(`✅ Calendário de **${cName(c.clientId)}** (${calMonthL(c.month)}) entregue ao cliente`,{act:'cal-open',id});break}
- case'cal-gen-save':{if(!isAdmin())return;const month=ui.calMonth;const due=$('#cal-g-due')?.value||'';const mm=myMember();const now=new Date().toISOString();
+ case'cal-gen-save':{if(!isAdmin())return;const month=ui.calMonth==='all'?thisMonth():ui.calMonth;const due=$('#cal-g-due')?.value||'';const mm=myMember();const now=new Date().toISOString();
   const pick=[...document.querySelectorAll('.cal-g-ck:checked')].map(x=>x.dataset.c).filter(cid=>!byId('calendars',calId(cid,month)));
   if(!pick.length){toast('Marque pelo menos um cliente.');return}b.disabled=true;let n=0;
   for(const cid of pick){const who=document.querySelector(`.cal-g-who[data-c="${cid}"]`)?.value||'';
