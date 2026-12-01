@@ -44,14 +44,14 @@ function collection(coll,flt){return{
   var l={cb:cb,err:errCb,flt:flt};s.listeners.add(l);if(s.loaded)setTimeout(function(){if(s.listeners.has(l))cb(snap(s,flt))},0);else if(!s.loading)load(coll);
   return function(){s.listeners.delete(l)}},
  doc:function(id){return{
-  set:async function(data){await api('/api/db/set',{method:'POST',json:{coll:coll,id:id,data:data}});var s=subs.get(coll);if(s){s.cache.set(id,JSON.parse(JSON.stringify(data)));emit(coll)}},
+  set:async function(data){var result=await api('/api/db/set',{method:'POST',json:{coll:coll,id:id,data:data}});var s=subs.get(coll);if(s){s.cache.set(id,JSON.parse(JSON.stringify(result.data||data)));emit(coll)}},
   update:async function(patch){var s=subs.get(coll);var cur=s&&s.cache.get(id)||{};return this.set(Object.assign({},cur,patch))},
   delete:async function(){await api('/api/db/delete',{method:'POST',json:{coll:coll,id:id}});var s=subs.get(coll);if(s){s.cache.delete(id);emit(coll)}}}}}}
 var db={collection:function(p){return collection(String(p))},doc:function(p){var i=String(p).lastIndexOf('/');return collection(String(p).slice(0,i)).doc(String(p).slice(i+1))}};
 
 /* ---------------- arquivos ---------------- */
 var assets={
- upload:async function(blob,opts){var ext=String(blob.name||'').split('.').pop().toLowerCase();var fallback={pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',mp4:'video/mp4',webm:'video/webm',txt:'text/plain'};var type=(opts&&opts.type)||blob.type||fallback[ext]||'application/octet-stream';
+ upload:async function(blob,opts){var ext=String(blob.name||'').split('.').pop().toLowerCase();var fallback={pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',mp4:'video/mp4',webm:'video/webm',txt:'text/plain'};var type=(opts&&opts.type)||(blob.type&&blob.type!=='application/octet-stream'?blob.type:fallback[ext])||'application/octet-stream';
   var headers={'Content-Type':type,'X-File-Name':encodeURIComponent(blob.name||'arquivo')};
   if(opts&&opts.clientId)headers['X-Client-Id']=String(opts.clientId);
   var r=await api('/api/assets',{method:'POST',body:blob,headers:headers});return r},
