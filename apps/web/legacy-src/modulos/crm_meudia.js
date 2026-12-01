@@ -81,7 +81,7 @@ function mdSearch(){const q=calNorm(ui.mdQ.trim());if(!q)return'';
 /* ---------- blocos ---------- */
 function mdTaskRow(t,mm){const fk=tkFk(t);const late=taskState(t)==='late'&&fk!=='cliente';const co=tkPeople(t).filter(x=>x!==mm.id);const n=t.due?daysTo(t.due):null;
  const due=t.due?(late?(n<0?'Atrasada '+(-n)+'d':'Venceu hoje'):n===0?'Hoje'+(t.dueTime?' até '+t.dueTime:''):n===1?'Amanhã':fD(t.due)):'Sem prazo';const pr=tkPrioOf(t);
- return `<button class="md-t ${t.urgent?'urg':late?'late':fk==='cliente'?'cli':''}" data-act="task-open" data-id="${t.id}"><i></i><span style="min-width:0"><span class="t">${t.urgent?'<span class="md-urg">⚠ Urgente</span> ':''}${esc(t.title)}</span>
+ return `<button class="md-t ${t.urgent?'urg':late?'late':fk==='cliente'?'cli':''}" data-act="task-open" data-id="${t.id}"><i></i><span style="min-width:0"><span class="t">${t.urgent?'<span class="md-urg">⚠ Urgente</span> ':''}${t.clientId&&(/calendário/i.test(t.title||'')||t.calendarId)?clientLogo(t.clientId,24):''}${esc(t.title)}</span>
   <span class="m"><span>${esc(t.clientId?cName(t.clientId):'Interno')}</span>${t.svcCat?`<span>${esc(tcName(t.svcCat))}</span>`:''}${co.length?`<span>com ${esc(co.map(first).join(', '))}</span>`:''}${pr!=='Normal'?`<span>Prioridade ${esc(pr.toLowerCase())}</span>`:''}</span>
   ${fk==='cliente'?`<span class="md-wait">Aguardando: ${esc(t.waitingWhat||'retorno do cliente')}${t.waitingSince?' · desde '+fD(t.waitingSince):''}</span>`:''}</span>
   <span class="r"><span class="due ${late?'late':''}">${due}</span><span class="tk-s ${fk}"><i></i>${TK_FL[fk]}</span></span></button>`}
