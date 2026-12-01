@@ -6,7 +6,7 @@ const task23DesignerId=client=>{
  const member=id&&byId('members',id);
  return member&&!member.disabled?id:'';
 };
-const task23Editors=()=>S.members.filter(m=>!m.disabled&&(String(m.area||'').toLowerCase().includes('audiovisual')||/otávio|leonardo|bruno/i.test(m.name||''))).sort((a,b)=>a.name.localeCompare(b.name,'pt'));
+const task23Editors=()=>S.members.filter(m=>!m.disabled&&/audiovisual|design/i.test(String(m.area||'').toLowerCase())).sort((a,b)=>a.name.localeCompare(b.name,'pt'));
 function task23Workdays(value,n){const d=new Date(value+'T12:00:00');for(let i=0;i<n;){d.setDate(d.getDate()+1);if(d.getDay()!==0&&d.getDay()!==6)i++}return [d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join('-')}
 function task23Sync(mode){
  const client=byId('clients',document.getElementById('f_clientId')?.value);
