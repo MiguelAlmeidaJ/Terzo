@@ -74,15 +74,15 @@ const calStageOwner=c=>c.stage==='copy'?c.copyId:c.stage==='artes'?c.artId:'';
 
 function calMonths(){const s=new Set(S.calendars.map(c=>c.month).filter(Boolean));const d=new Date();
  for(let i=-3;i<=3;i++){const x=new Date(d.getFullYear(),d.getMonth()+i,1);s.add(x.getFullYear()+'-'+pad(x.getMonth()+1))}
- s.add(ui.calMonth);return [...s].sort()}
-function calPeopleOpts(month){const ids=new Set(S.calendars.filter(c=>c.month===month).flatMap(calPeople));
+ if(ui.calMonth!=='all')s.add(ui.calMonth);return [...s].sort()}
+function calPeopleOpts(month){const ids=new Set(S.calendars.filter(c=>month==='all'||c.month===month).flatMap(calPeople));
  S.members.filter(m=>CAL_TEAM.includes(m.area)).forEach(m=>ids.add(m.id));
  return [...ids].map(id=>byId('members',id)).filter(Boolean).sort((a,b)=>a.name.localeCompare(b.name,'pt'))}
 /* designers veem só os próprios calendários; liderança e administradores veem todos */
 const calSeeAll=()=>isLeader();
 function calVisible(c){if(calSeeAll())return true;const mm=myMember();return !!mm&&calPeople(c).includes(mm.id)}
 function calFiltered(){const q=(ui.calQ||'').trim().toLowerCase();
- return S.calendars.filter(c=>c.month===ui.calMonth&&calVisible(c)&&(ui.calWho==='all'||calPeople(c).includes(ui.calWho))&&(!q||cName(c.clientId).toLowerCase().includes(q)))}
+ return S.calendars.filter(c=>(ui.calMonth==='all'||c.month===ui.calMonth)&&calVisible(c)&&(ui.calWho==='all'||calPeople(c).includes(ui.calWho))&&(!q||cName(c.clientId).toLowerCase().includes(q)))}
 const calSort=(a,b)=>(calLate(b)-calLate(a))||(a.due||'9999').localeCompare(b.due||'9999')||cName(a.clientId).localeCompare(cName(b.clientId),'pt');
 
 /* ---------- tela ---------- */
@@ -96,17 +96,17 @@ function calCard(c){const late=calLate(c);let who,ft;
  else if(late){const n=-daysTo(c.due);ft=`<span class="late">Atrasado ${n} dia${n>1?'s':''} · prazo ${fD(c.due)}</span>`}
  else ft=`<span>${c.due?'Prazo '+fD(c.due):'Sem prazo'}</span>`;
  const adj=c.stage==='artes'&&c.rounds?`<span class="adj">${c.rounds>1?c.rounds+' ajustes':'Em ajuste'}</span>`:'';
- return `<button class="cal-card ${late?'late':''}" data-act="cal-open" data-id="${esc(c.id)}"><span class="cal-ct">${clientLogo(c.clientId,26)}<b>${esc(cName(c.clientId))}</b></span><span class="cal-who">${who}</span><span class="cal-ft">${ft}${adj}</span>${typeof cfCardBadge==='function'?cfCardBadge(c):''}</button>`}
+ return `<button class="cal-card ${late?'late':''}" data-act="cal-open" data-id="${esc(c.id)}"><span class="cal-ct">${clientLogo(c.clientId,26)}<b>${esc(cName(c.clientId))}</b></span><span class="cal-who">${who}</span><span class="cal-ft"><span>${esc(calMonthL(c.month))}</span>${ft}${adj}</span>${typeof cfCardBadge==='function'?cfCardBadge(c):''}</button>`}
 
 function vCalendarios(){const mm=myMember();if(!calSeeAll())ui.calWho='all';
  if(!ui.calInit&&mode!=='wait'){ui.calInit=true;if(mm&&!isAdmin()&&S.calendars.some(c=>c.month===ui.calMonth&&calPeople(c).includes(mm.id)))ui.calWho=mm.id}
- const all=S.calendars.filter(c=>c.month===ui.calMonth&&calVisible(c));const L=calFiltered();
+ const all=S.calendars.filter(c=>(ui.calMonth==='all'||c.month===ui.calMonth)&&calVisible(c));const L=calFiltered();
  const n=s=>L.filter(c=>c.stage===s).length;const late=L.filter(calLate).length;
  const ppl=calPeopleOpts(ui.calMonth);const cnt=id=>all.filter(c=>calPeople(c).includes(id)).length;
  const head=`<div class="head"><div><h1>Calendários</h1><p>Produção mensal dos calendários de conteúdo. Demandas extras (reels, cartões, folders, logos, sites…) continuam em Tarefas.</p></div>
   <div class="row">${isAdmin()?`<button class="btn" data-act="cal-transfer-all">Transferir calendários</button><button class="btn" data-act="${ui.calSelOn?'cal-sel-off':'cal-sel-on'}" aria-pressed="${!!ui.calSelOn}">${ui.calSelOn?'Sair da seleção':'Selecionar para excluir'}</button><button class="btn" data-act="cal-gen">Gerar calendários do mês</button>`:''}<button class="btn primary" data-act="cal-new">+ Novo calendário</button></div></div>`;
  const bar=`<div class="cal-bar"><div class="row">
-  <label class="row" style="gap:8px"><span class="lbl" style="font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700">Mês</span><select class="sel" id="cal-month" aria-label="Mês de referência">${calMonths().map(m=>`<option value="${m}" ${m===ui.calMonth?'selected':''}>${calMonthL(m)}</option>`).join('')}</select></label>
+  <label class="row" style="gap:8px"><span class="lbl" style="font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700">Mês</span><select class="sel" id="cal-month" aria-label="Mês de referência"><option value="all" ${ui.calMonth==='all'?'selected':''}>Todos</option>${calMonths().map(m=>`<option value="${m}" ${m===ui.calMonth?'selected':''}>${calMonthL(m)}</option>`).join('')}</select></label>
   <input class="search" id="cal-q" type="search" placeholder="Buscar cliente" value="${esc(ui.calQ)}" aria-label="Buscar cliente"></div>
   ${calSeeAll()?'':'<!--'}<div class="cal-ppl" role="group" aria-label="Filtrar por designer"><button class="chip" data-act="cal-who" data-v="all" aria-pressed="${ui.calWho==='all'}">Todos os designers</button>${ppl.map(m=>`<button class="chip" data-act="cal-who" data-v="${m.id}" aria-pressed="${ui.calWho===m.id}">${esc(m.name.split(' ')[0])}<span class="num">${cnt(m.id)}</span></button>`).join('')}</div>${calSeeAll()?'':'-->'}</div>`;
  const who=ui.calWho==='all'?'toda a equipe':first(ui.calWho);
@@ -117,11 +117,11 @@ function vCalendarios(){const mm=myMember();if(!calSeeAll())ui.calWho='all';
   <div class="kpi"><div class="l">Aguardando aprovação</div><div class="v">${L.filter(c=>cfState(c)==='pendente').length}</div><div class="s">${(k=>k?k+' aprovado'+(k>1?'s':'')+', falta entregar':'na área de Aprovações')(L.filter(c=>cfState(c)==='aprovada').length)}</div></div>
   <div class="kpi"><div class="l">Devolvidos</div><div class="v" ${L.some(c=>cfState(c)==='ajustes')?'style="color:var(--crit)"':''}>${L.filter(c=>cfState(c)==='ajustes').length}</div><div class="s">em ajuste com o designer</div></div>
   <div class="kpi"><div class="l">Entregues</div><div class="v">${n('entregue')}</div><div class="s">${L.length?Math.round(n('entregue')/L.length*100):0}% do mês</div></div></div>`;
- if(!all.length)return head+bar+emptyBox('Nenhum calendário cadastrado para '+calMonthL(ui.calMonth),isAdmin()?'Use “Gerar calendários do mês” para criar a partir dos clientes ativos (você confere a lista antes) ou “Novo calendário” para um cliente específico.':'Peça para a liderança gerar os calendários do mês ou cadastre um em “Novo calendário”.');
+ if(!all.length)return head+bar+emptyBox('Nenhum calendário cadastrado para '+(ui.calMonth==='all'?'os meses':calMonthL(ui.calMonth)),isAdmin()?'Use “Gerar calendários do mês” para criar a partir dos clientes ativos (você confere a lista antes) ou “Novo calendário” para um cliente específico.':'Peça para a liderança gerar os calendários do mês ou cadastre um em “Novo calendário”.');
  const selMode=isAdmin()&&!!ui.calSelOn;const openL=L.filter(c=>c.stage!=='entregue');if(selMode){const ok=new Set(openL.map(c=>c.id));ui.calSel=new Set([...(ui.calSel||[])].filter(x=>ok.has(x)))}
  const selBar=selMode?calSelBar(openL):'';
  const board=`<div class="cal-board">${CAL_ST.map(s=>{const cs=L.filter(c=>c.stage===s).sort(calSort);return `<section class="cal-col c-${s}" aria-label="${CAL_COL[s]}"><h3><span>${CAL_COL[s]}</span><span class="num">${cs.length}</span></h3>${cs.map(c=>selMode?calSelCard(c):calCard(c)).join('')||'<div class="cal-none">Nenhum</div>'}</section>`}).join('')}</div>`;
- return head+bar+kpis+selBar+(L.length?'':`<p style="margin:0;color:var(--muted);font-size:14px">Nenhum calendário com esses filtros em ${calMonthL(ui.calMonth)}.</p>`)+board}
+ return head+bar+kpis+selBar+(L.length?'':`<p style="margin:0;color:var(--muted);font-size:14px">Nenhum calendário com esses filtros em ${ui.calMonth==='all'?'todos os meses':calMonthL(ui.calMonth)}.</p>`)+board}
 
 /* ---------- detalhe ---------- */
 function calNextBox(c){const can=calCanEdit(c),val=calCanVal();const deny='<p style="color:var(--muted);font-size:13px">Só os responsáveis por este calendário e a liderança movimentam as etapas.</p>';
