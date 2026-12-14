@@ -5,9 +5,9 @@
 COLS.push('calendars');S.calendars=[];
 IC.calendarios='<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M7.5 14h3M13.5 14h3M7.5 17.2h3"/>';
 {const i=VIEWS.findIndex(v=>v[0]==='producao');VIEWS.splice(i>=0?i+1:2,0,['calendarios','Calendários','Calendário'])}
-const CAL_ST=['pendente','copy','artes','validacao','entregue'];
-const CAL_COL={pendente:'Pendentes / não iniciados',copy:'Pré-calendário / copy',artes:'Desenvolvimento das artes',validacao:'Aguardando validação',entregue:'Entregues'};
-const CAL_L={pendente:'Pendente',copy:'Pré-calendário (copy)',artes:'Desenvolvimento das artes',validacao:'Aguardando validação',entregue:'Entregue'};
+const CAL_ST=['producao','pendente','copy','artes','validacao','entregue'];
+const CAL_COL={producao:'Em produção',pendente:'Pendentes / não iniciados',copy:'Pré-calendário / copy',artes:'Desenvolvimento das artes',validacao:'Aguardando validação',entregue:'Entregues'};
+const CAL_L={producao:'Em produção',pendente:'Pendente',copy:'Pré-calendário (copy)',artes:'Desenvolvimento das artes',validacao:'Aguardando validação',entregue:'Entregue'};
 const CAL_TEAM=['Design','Audiovisual','Copywriting','Social media'];
 ui.calMonth=thisMonth();ui.calWho='all';ui.calQ='';ui.calInit=false;ui.calAdj='';
 
@@ -63,7 +63,7 @@ const calId=(cid,m)=>'cal__'+cid+'__'+m;
 const calMonthL=m=>{const[y,mo]=String(m||'').split('-');return mo?MN[+mo-1].replace(/^./,x=>x.toUpperCase())+' de '+y:'—'};
 const calNm=id=>id&&byId('members',id)?byId('members',id).name:'A definir';
 const calFn=id=>id&&byId('members',id)?first(id):'a definir';
-const calPeople=c=>[...new Set([c.copyId,c.artId].filter(Boolean))];
+const calPeople=c=>[...new Set([c.copyId,c.artId,c.videoEditorId].filter(Boolean))];
 const calSame=c=>!!c.copyId&&c.copyId===c.artId;
 const calLate=c=>c.stage!=='entregue'&&!!c.due&&c.due<today();
 const calCanVal=()=>isAdmin()||canApprove();
@@ -87,7 +87,8 @@ const calSort=(a,b)=>(calLate(b)-calLate(a))||(a.due||'9999').localeCompare(b.du
 
 /* ---------- tela ---------- */
 function calCard(c){const late=calLate(c);let who,ft;
- if(c.stage==='copy')who=`<span>Copy · <b>${esc(calNm(c.copyId))}</b></span>`;
+ if(c.productionVersion===2)who=`<span>Artes · <b>${esc(calNm(c.artId))}</b></span><span>Vídeos · <b>${esc(calNm(c.videoEditorId))}</b></span>`;
+ else if(c.stage==='copy')who=`<span>Copy · <b>${esc(calNm(c.copyId))}</b></span>`;
  else if(c.stage==='artes')who=`<span>Artes · <b>${esc(calNm(c.artId))}</b></span>${!calSame(c)&&c.copyId?`<span>Copy · ${esc(calFn(c.copyId))}</span>`:''}`;
  else if(calSame(c))who=`<span>Copy e artes · <b>${esc(calNm(c.copyId))}</b></span>`;
  else who=`<span>Copy · <b>${esc(calNm(c.copyId))}</b></span><span>Artes · <b>${esc(calNm(c.artId))}</b></span>`;
@@ -113,7 +114,7 @@ function vCalendarios(){const mm=myMember();if(!calSeeAll())ui.calWho='all';
  const kpis=`<div class="cal-kpis">
   <div class="kpi"><div class="l">Previstos</div><div class="v">${L.length}</div><div class="s">${late?`<span class="late">${late} atrasado${late>1?'s':''}</span>`:esc(who)}</div></div>
   <div class="kpi"><div class="l">Não iniciados</div><div class="v">${n('pendente')}</div><div class="s">aguardando início</div></div>
-  <div class="kpi"><div class="l">Em produção</div><div class="v">${n('copy')+n('artes')}</div><div class="s">${n('copy')} copy · ${n('artes')} artes</div></div>
+  <div class="kpi"><div class="l">Em produção</div><div class="v">${n('producao')+n('copy')+n('artes')}</div><div class="s">${n('copy')} copy · ${n('artes')} artes</div></div>
   <div class="kpi"><div class="l">Aguardando aprovação</div><div class="v">${L.filter(c=>cfState(c)==='pendente').length}</div><div class="s">${(k=>k?k+' aprovado'+(k>1?'s':'')+', falta entregar':'na área de Aprovações')(L.filter(c=>cfState(c)==='aprovada').length)}</div></div>
   <div class="kpi"><div class="l">Devolvidos</div><div class="v" ${L.some(c=>cfState(c)==='ajustes')?'style="color:var(--crit)"':''}>${L.filter(c=>cfState(c)==='ajustes').length}</div><div class="s">em ajuste com o designer</div></div>
   <div class="kpi"><div class="l">Entregues</div><div class="v">${n('entregue')}</div><div class="s">${L.length?Math.round(n('entregue')/L.length*100):0}% do mês</div></div></div>`;
@@ -140,7 +141,13 @@ function calNextBox(c){const can=calCanEdit(c),val=calCanVal();const deny='<p st
  else{txt=`Entregue ao cliente em <b>${calDT(c.doneAt)}</b>.`;btns=isAdmin()?B('cal-move','artes','Reabrir (voltar para artes)'):''}
  return `<div class="cal-next"><span class="lb">Próximo passo</span><p>${txt}</p>${can?`${c.stage!=='entregue'?note:''}<div class="row">${btns}${c.stage!=='entregue'?B('cal-obs','','Só registrar observação'):''}</div>${extra}`:deny}</div>`}
 
-function calDetail(id){const c0=byId('calendars',id);if(c0&&!calVisible(c0)){toast('Este calendário é de outro designer.');return}const draw=()=>{const c=byId('calendars',id);if(!c){closeModal();return}
+function calProductionDetail(id){const draw=()=>{const c=byId('calendars',id);if(!c){closeModal();return}if(!calVisible(c)){toast('Este calendário é de outro integrante.');return}
+ const tasks=S.todos.filter(t=>t.calendarId===id);
+ const group=(kind,label,owner)=>`<div class="sec"><h3>${label} · ${esc(calNm(owner))}</h3><div class="list">${tasks.filter(t=>t.calendarPiece===kind).sort((a,b)=>a.pieceNumber-b.pieceNumber).map(t=>`<div class="item"><span><b>${esc(t.title)}</b><small> · ${esc(tkS(t))} · ${fD(t.due)}</small></span><button class="btn" data-act="task-open" data-id="${esc(t.id)}">Abrir tarefa</button></div>`).join('')||'Nenhuma tarefa encontrada.'}</div></div>`;
+ openModal(`<div class="mh"><div><h2>${esc(cName(c.clientId))}</h2><p>${esc(calMonthL(c.month))}</p></div><button class="x" data-act="close" aria-label="Fechar">×</button></div><div class="mb"><div class="tk-info"><div><span>Etapa</span><b>${esc(CAL_L[c.stage]||c.stage)}</b></div><div><span>Prazo de entrega</span><b>${fD(c.due)}</b></div><div><span>Peças</span><b>${tasks.length}/${c.artCount+c.videoCount}</b></div></div>${group('art','Artes',c.artId)}${group('video','Vídeos',c.videoEditorId)}</div><div class="mf"><button class="btn" data-act="close">Fechar</button></div>`,{rerender:draw})
+ };draw()}
+
+function calDetail(id){const c0=byId('calendars',id);if(c0?.productionVersion===2){calProductionDetail(id);return}if(c0&&!calVisible(c0)){toast('Este calendário é de outro designer.');return}const draw=()=>{const c=byId('calendars',id);if(!c){closeModal();return}
  const idx=CAL_ST.indexOf(c.stage);const sd={pendente:c.createdAt,copy:c.copyDoneAt,artes:c.artDoneAt,validacao:c.approvedAt,entregue:c.doneAt};
  const steps=`<div class="cal-steps">${CAL_ST.map((s,i)=>`<div class="${i<idx?'done':i===idx?'cur':''}"><i></i><b>${CAL_L[s].replace(' (copy)','').replace('Desenvolvimento das artes','Artes').replace('Aguardando validação','Validação')}</b><span>${i<idx&&sd[s]?fD(sd[s]):i===idx?'atual':'&nbsp;'}</span></div>`).join('')}</div>`;
  const info=`<div class="tk-info"><div><span>Etapa</span><b>${CAL_L[c.stage]||c.stage}</b></div><div><span>Mês</span><b>${calMonthL(c.month)}</b></div>
@@ -202,7 +209,26 @@ async function calMove(id,to,note){const c=byId('calendars',id);if(!c||c.stage==
  if(to==='validacao')sysPost(`📅 **${actor()}** enviou o calendário de **${cName(c.clientId)}** (${calMonthL(c.month)}) para validação`,{act:'cal-open',id})}
 
 /* ---------- formulários ---------- */
-function calForm(c,pre){const isNew=!c;const base=c||{month:ui.calMonth==='all'?thisMonth():ui.calMonth,stage:'pendente',...(pre||{})};
+function calProductionForm(pre){
+ if(!isLeader()){toast('Só a liderança pode criar calendários.');return}
+ const admin=isAdmin();
+ const fields=[{k:'clientId',l:'Cliente',t:'select',o:S.clients.filter(x=>x.stage==='Fechado'&&!x.inactive).sort((a,b)=>a.name.localeCompare(b.name,'pt')).map(x=>({v:x.id,l:x.name})),empty:'Escolha o cliente',req:1},
+ {k:'month',l:'Mês de referência',t:'month',req:1}];
+ if(admin)fields.push({k:'artCount',l:'Quantidade de artes (mínimo 8)',t:'number',req:1},{k:'videoCount',l:'Quantidade de vídeos (mínimo 4)',t:'number',req:1});
+ fields.push({k:'notes',l:'Observações',t:'textarea',full:1,hint:'O prazo é dia 22 do mês anterior. As tarefas serão distribuídas aos responsáveis cadastrados no cliente.'});
+ formModal({title:'Novo calendário de produção',values:{clientId:'',month:ui.calMonth==='all'?thisMonth():ui.calMonth,artCount:8,videoCount:4,...(pre||{})},fields,
+ onSave:async v=>{
+ const month=v.month;if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw new Error('invalid_month');
+ const cl=byId('clients',v.clientId);if(!cl?.designerId||!cl?.videoEditorId){toast('Defina o designer e o editor principal no cadastro do cliente.');throw new Error('calendar_requires_active_owners')}
+ const id=calId(v.clientId,month);if(byId('calendars',id)){toast('Já existe um calendário para este cliente e mês.');throw new Error('duplicate_calendar')}
+ const artCount=admin?Number(v.artCount):8,videoCount=admin?Number(v.videoCount):4;
+ if(!Number.isInteger(artCount)||!Number.isInteger(videoCount)||artCount<8||videoCount<4||artCount+videoCount>200){toast('Informe pelo menos 8 artes e 4 vídeos, até 200 peças.');throw new Error('invalid_calendar_quantity')}
+ await put('calendars',id,{clientId:cl.id,month,generatePieces:true,artCount,videoCount,notes:v.notes||''});
+ ui.calMonth=month;toast('Calendário e tarefas de produção criados');setTimeout(()=>calDetail(id),60)
+ }})
+}
+
+function calForm(c,pre){if(!c){calProductionForm(pre);return}const isNew=!c;const base=c||{month:ui.calMonth==='all'?thisMonth():ui.calMonth,stage:'pendente',...(pre||{})};
  const mo=[{v:'',l:'A definir'},...S.members.filter(m=>m.area!=='Comercial'||calPeople(base).includes(m.id)).sort((a,b)=>a.name.localeCompare(b.name,'pt')).map(m=>({v:m.id,l:m.name+' · '+m.area}))];
  const values={...base,artId:!base.artId||calSame(base)?'__same':base.artId,stage:base.stage};
  const fields=[];
@@ -236,15 +262,14 @@ function calSuggest(cl,month){const [y,m]=month.split('-').map(Number);const pre
  const mem=S.members.find(x=>calNorm(x.name)===nm)||S.members.find(x=>nm&&calNorm(x.name).startsWith(nm.split(' ')[0])&&calNorm(x.name).split(' ').pop()===nm.split(' ').pop());
  return mem?{copyId:mem.id,artId:mem.id,from:'designer do calendário no cadastro do cliente'}:null}
 function calGenModal(){if(!isAdmin())return;const month=ui.calMonth==='all'?thisMonth():ui.calMonth;
- const cls=S.clients.filter(x=>x.stage==='Fechado').sort((a,b)=>a.name.localeCompare(b.name,'pt'));
- const mo=S.members.filter(m=>m.area!=='Comercial').sort((a,b)=>a.name.localeCompare(b.name,'pt'));
- const rows=cls.map(cl=>{const ex=byId('calendars',calId(cl.id,month));const sg=ex?null:calSuggest(cl,month);const scheduled=calBuildPosts(cl,month).length;
-  if(ex)return `<label class="g" style="opacity:.6"><input type="checkbox" disabled checked><span><b>${esc(cl.name)}</b><small>já cadastrado · ${esc(CAL_L[ex.stage])}</small></span><span style="font-size:12.5px;color:var(--muted)">${esc(calSame(ex)?calFn(ex.copyId):calFn(ex.copyId)+' / '+calFn(ex.artId))}</span></label>`;
-  return `<label class="g"><input type="checkbox" class="cal-g-ck" data-c="${cl.id}" ${scheduled?(sg?'checked':''):'disabled'}><span><b>${esc(cl.name)}</b><small>${scheduled?(sg?esc('Sugestão: '+sg.from):'Sem responsável definido no cadastro'):'Configure os dias de postagem no cadastro'} · ${scheduled} postagens</small></span><select class="cal-g-who" data-c="${cl.id}" aria-label="Responsável por ${esc(cl.name)}"><option value="">A definir</option>${mo.map(m=>`<option value="${m.id}" ${sg&&sg.copyId===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select></label>`}).join('');
- openModal(`<div class="mh"><div><h2>Gerar calendários · ${calMonthL(month)}</h2><p style="margin:2px 0 0;color:var(--muted);font-size:13px">Clientes ativos (fechados). Nada é criado até você confirmar.</p></div><button class="x" data-act="close" aria-label="Fechar">×</button></div>
- <div class="mb"><p style="margin:0;font-size:14px;color:var(--muted)">Marque os clientes que têm calendário neste mês e confira o responsável. Ele fica com a copy e as artes; se forem pessoas diferentes, ajuste depois no próprio calendário.</p>
-  <label class="fld" style="max-width:260px"><span>Data prevista de entrega (todos)</span><input type="date" id="cal-g-due"><small>Opcional. Pode ser ajustada em cada calendário.</small></label>
-  ${cls.length?`<div class="cal-gen">${rows}</div>`:emptyBox('Nenhum cliente ativo','Clientes aparecem aqui quando estão na etapa “Fechado”.')}</div>
+ const cls=S.clients.filter(x=>x.stage==='Fechado'&&!x.inactive).sort((a,b)=>a.name.localeCompare(b.name,'pt'));
+ const rows=cls.map(cl=>{const ex=byId('calendars',calId(cl.id,month));const ready=cl.designerId&&cl.videoEditorId&&byId('members',cl.designerId)&&byId('members',cl.videoEditorId)&&!byId('members',cl.designerId).disabled&&!byId('members',cl.videoEditorId).disabled;
+ return `<label class="g"><input type="checkbox" class="cal-g-ck" data-c="${esc(cl.id)}" ${ex||!ready?'disabled':''} ${ready&&!ex?'checked':''}><span><b>${esc(cl.name)}</b><small>${ex?'Já cadastrado':ready?'Artes: '+esc(calNm(cl.designerId))+' · Vídeos: '+esc(calNm(cl.videoEditorId)):'Defina os responsáveis no cadastro'}</small></span></label>`}).join('');
+ openModal(`<div class="mh"><h2>Gerar calendários · ${calMonthL(month)}</h2><button class="x" data-act="close" aria-label="Fechar">×</button></div>
+ <div class="mb"><p>O prazo será dia 22 do mês anterior. Cada cliente recebe tarefas atribuídas aos responsáveis do cadastro.</p>
+ <label class="fld"><span>Artes por calendário (mínimo 8)</span><input type="number" id="cal-g-arts" min="8" max="196" step="1" value="8"></label>
+ <label class="fld"><span>Vídeos por calendário (mínimo 4)</span><input type="number" id="cal-g-videos" min="4" max="192" step="1" value="4"></label>
+ <div class="cal-gen">${rows||'Nenhum cliente ativo.'}</div></div>
  <div class="mf"><button class="btn" data-act="close">Cancelar</button><span class="spacer"></span><button class="btn primary" data-act="cal-gen-save">Criar calendários marcados</button></div>`)}
 
 /* ---------- Meu dia e navegação (somente leitura, sem criar compromissos) ---------- */
@@ -295,12 +320,13 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
  case'cal-dlv':{const c=byId('calendars',id);if(!c||!(calCanEdit(c)))return;if(c.stage!=='validacao'||!c.approvedAt){toast('Registre a entrega depois da aprovação da validação final.');return}const d=$('#cal-dlv')?.value||today();b.disabled=true;const mm=myMember();
   await calSave(c,{stage:'entregue',doneAt:d,deliveredBy:mm?.id||''},{k:'entregue',from:'validacao',to:'entregue',note:note()});toast('Entrega registrada · '+cName(c.clientId));
   sysPost(`✅ Calendário de **${cName(c.clientId)}** (${calMonthL(c.month)}) entregue ao cliente`,{act:'cal-open',id});break}
- case'cal-gen-save':{if(!isAdmin())return;const month=ui.calMonth==='all'?thisMonth():ui.calMonth;const due=$('#cal-g-due')?.value||'';const mm=myMember();const now=new Date().toISOString();
-  const pick=[...document.querySelectorAll('.cal-g-ck:checked')].map(x=>x.dataset.c).filter(cid=>!byId('calendars',calId(cid,month)));
-  if(!pick.length){toast('Marque pelo menos um cliente.');return}b.disabled=true;let n=0;
-  for(const cid of pick){const who=document.querySelector(`.cal-g-who[data-c="${cid}"]`)?.value||'';
-   await put('calendars',calId(cid,month),{clientId:cid,month,copyId:who,artId:who,due,notes:'',posts:calBuildPosts(byId('clients',cid),month),stage:'pendente',rounds:0,createdAt:now,history:[{at:now,by:mm?.id||'',k:'criado',to:'pendente',note:'Gerado com os calendários do mês · '+calOwnersTxt({copyId:who,artId:who})}]});n++}
-  closeModal();toast(n+' calendário'+(n>1?'s':'')+' criado'+(n>1?'s':'')+' em '+calMonthL(month));break}
+ case'cal-gen-save':{if(!isAdmin())return;const month=ui.calMonth==='all'?thisMonth():ui.calMonth;
+ const artCount=Number($('#cal-g-arts')?.value),videoCount=Number($('#cal-g-videos')?.value);
+ if(!Number.isInteger(artCount)||!Number.isInteger(videoCount)||artCount<8||videoCount<4||artCount+videoCount>200){toast('Informe pelo menos 8 artes e 4 vídeos, até 200 peças.');return}
+ const pick=[...document.querySelectorAll('.cal-g-ck:checked:not(:disabled)')].map(x=>x.dataset.c).filter(cid=>!byId('calendars',calId(cid,month)));
+ if(!pick.length){toast('Marque pelo menos um cliente.');return}b.disabled=true;let n=0;const failed=[];
+ for(const cid of pick){try{await put('calendars',calId(cid,month),{clientId:cid,month,generatePieces:true,artCount,videoCount});n++}catch(e){failed.push(cName(cid))}}
+ closeModal();toast(n+' calendário(s) criado(s)'+(failed.length?' · Falha: '+failed.join(', '):''));break}
  }}catch(err){b.disabled=false}},true);
 
 /* ================= sem IA: a plataforma não usa geração por IA (preparação para o servidor próprio) ================= */
