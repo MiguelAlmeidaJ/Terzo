@@ -78,3 +78,23 @@ test('Presença: pausa outro exige motivo e transições criam eventos', async (
   assert.ok(events.every(e => typeof e.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.day)));
   assert.ok(events.every(e => e.at instanceof Date));
 });
+
+
+test('Carteira: perfil salva mesmo com histórico antigo ou adulterado no navegador', async () => {
+  const history = [{ role: 'designer', fromId: '', toId: 'm_designer', changedBy: actor.id }];
+  const fx = documentFixture({ name: 'Cliente', designerId: 'm_designer', ownerHistory: history });
+  const data = { name: 'Cliente', designerId: 'm_designer', ownerHistory: [], profile: { style: 'expressivo' } };
+  await fx.controller.set({ coll: 'clients', id: 'c1', data }, {} as any);
+  assert.deepEqual(fx.saved().ownerHistory, history);
+  assert.equal(fx.saved().profile.style, 'expressivo');
+});
+test('Carteira: remove responsáveis e permite designer como editor de vídeo', async () => {
+  const fx = documentFixture({ name: 'Cliente', designerId: 'm_designer', videoEditorId: 'm_editor' });
+  await fx.controller.set({ coll: 'clients', id: 'c1', data: { name: 'Cliente', designerId: null, videoEditorId: null } }, {} as any);
+  assert.equal(fx.saved().designerId, null);
+  assert.equal(fx.saved().videoEditorId, null);
+  assert.deepEqual(fx.saved().ownerHistory.map((h: any) => h.toId), ['', '']);
+  const editor = documentFixture({ name: 'Cliente' });
+  await editor.controller.set({ coll: 'clients', id: 'c1', data: { name: 'Cliente', videoEditorId: 'm_designer' } }, {} as any);
+  assert.equal(editor.saved().videoEditorId, 'm_designer');
+});
