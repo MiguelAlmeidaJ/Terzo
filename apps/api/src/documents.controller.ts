@@ -26,6 +26,8 @@ export class DocumentsController {
     if (!this.access.validCollection(body?.coll) || !segmentPattern.test(String(body?.id || '')) || !body?.data || typeof body.data !== 'object' || Array.isArray(body.data)) throw new BadRequestException('invalid_argument');
     if (!this.access.can(user, `${body.coll}/${body.id}`, 'write')) throw new ForbiddenException('permission_denied');
     if (JSON.stringify(body.data).length > 1024 * 1024) throw new BadRequestException('too_large');
+    if (body.coll === 'calendars' && body.data.generatePieces === true)
+      return this.createProductionCalendar(user, body.id, body.data);
     await this.validateSensitiveWrite(user, body.coll, body.id, body.data);
     await this.validatePortfolioWrite(user, body.coll, body.id, body.data);
     await this.validateTaskAndPublishing(user, body.coll, body.id, body.data);
@@ -39,6 +41,69 @@ export class DocumentsController {
     if (body.coll === 'members' && body.data.disabled && typeof body.data.accountId === 'string')
       this.events.kick(body.data.accountId);
     return { ok: true, data: body.data };
+  }
+
+
+  // Criação atômica do novo fluxo; calendários legados não são migrados implicitamente.
+  private async createProductionCalendar(user: any, id: string, input: Record<string, any>) {
+    const admin = this.access.level(user) >= 3;
+    const month = String(input.month || '');
+    const clientId = String(input.clientId || '');
+    if (!/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month) || !segmentPattern.test(clientId) || id !== 'cal__' + clientId + '__' + month)
+      throw new BadRequestException('invalid_calendar_reference');
+    const arts = input.artCount ?? 8;
+    const videos = input.videoCount ?? 4;
+    if (!Number.isInteger(arts) || !Number.isInteger(videos) || arts < 8 || videos < 4 || arts + videos > 200)
+      throw new BadRequestException('invalid_calendar_quantity');
+    if (!admin && (arts !== 8 || videos !== 4)) throw new ForbiddenException('only_admin_can_increase_calendar_quantity');
+    const [year, mon] = month.split('-').map(Number);
+    const due = new Date(Date.UTC(year, mon - 2, 22)).toISOString().slice(0, 10);
+    const stamp = new Date().toISOString();
+    const result = await this.prisma.$transaction(async (tx) => {
+      if (!admin) {
+        const member = user.memberId ? await tx.document.findUnique({ where: { collection_id: { collection: 'members', id: user.memberId } } }) : null;
+        const actor = member?.data as Record<string, any> | undefined;
+        if (!actor || actor.disabled || actor.accountId !== user.id || !(actor.leader === true || actor.admin === true))
+          throw new ForbiddenException('only_leadership_can_create_calendars');
+      }
+      const client = await tx.document.findUnique({ where: { collection_id: { collection: 'clients', id: clientId } } });
+      const record = client?.data as Record<string, any> | undefined;
+      if (!record || record.stage !== 'Fechado' || record.inactive) throw new BadRequestException('invalid_calendar_client');
+      const artId = String(record.designerId || '');
+      const videoEditorId = String(record.videoEditorId || '');
+      const members = await tx.document.findMany({ where: { collection: 'members', id: { in: [artId, videoEditorId] } } });
+      const active = new Map(members.map(m => [m.id, m.data as Record<string, any>]));
+      if (!artId || !videoEditorId || !active.has(artId) || !active.has(videoEditorId) || active.get(artId)?.disabled || active.get(videoEditorId)?.disabled)
+        throw new BadRequestException('calendar_requires_active_owners');
+      if (!/design|audiovisual/i.test(String(active.get(videoEditorId)?.area || '')))
+        throw new BadRequestException('video_editor_not_eligible');
+      const label = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(year, mon - 1, 1)));
+      const monthLabel = label.charAt(0).toUpperCase() + label.slice(1);
+      const tasks = [...Array.from({ length: arts }, (_, i) => ({ kind: 'art', number: i + 1, assigneeId: artId })),
+        ...Array.from({ length: videos }, (_, i) => ({ kind: 'video', number: i + 1, assigneeId: videoEditorId }))].map(piece => {
+        const number = String(piece.number).padStart(2, '0');
+        const taskId = id + '__' + piece.kind + number;
+        if (!segmentPattern.test(taskId)) throw new BadRequestException('invalid_calendar_task_id');
+        return { id: taskId, data: {
+          calendarId: id, calId: id, clientId, calendarPiece: piece.kind, pieceNumber: piece.number,
+          title: (piece.kind === 'art' ? 'Arte ' : 'Vídeo ') + number + ' · Calendário de ' + monthLabel,
+          assigneeId: piece.assigneeId, assigneeIds: [], due, status: 'Aberto', prioridade: 'Normal',
+          tipo: 'Calendário', qtd: 1, files: [], createdAt: stamp.slice(0, 10), openedAt: stamp, createdBy: user.id,
+          history: [{ s: 'Aberto', at: stamp, by: user.id, note: 'Gerada pelo calendário mensal' }],
+        }};
+      });
+      const data = { clientId, month, copyId: artId, artId, videoEditorId, due, artCount: arts, videoCount: videos,
+        productionVersion: 2, stage: 'producao', rounds: 0, createdAt: stamp, notes: String(input.notes || '').slice(0, 10000),
+        posts: [], taskIds: tasks.map(t => t.id),
+        history: [{ at: stamp, by: user.memberId || user.id, k: 'criado', to: 'producao', note: 'Produção iniciada com tarefas vinculadas' }] };
+      // create, não upsert: a chave única impede duplicidade inclusive em requisições concorrentes.
+      await tx.document.create({ data: { collection: 'calendars', id, data, updatedAt: now(), updatedBy: user.id } });
+      await tx.document.createMany({ data: tasks.map(t => ({ collection: 'todos', id: t.id, data: t.data, updatedAt: now(), updatedBy: user.id })) });
+      return { data, tasks };
+    });
+    this.events.broadcast('calendars', id, result.data);
+    for (const task of result.tasks) this.events.broadcast('todos', task.id, task.data);
+    return { ok: true, data: result.data };
   }
 
   @Post('db/delete')
