@@ -28,6 +28,13 @@ export class DocumentsController {
     if (JSON.stringify(body.data).length > 1024 * 1024) throw new BadRequestException('too_large');
     if (body.coll === 'calendars' && body.data.generatePieces === true)
       return this.createProductionCalendar(user, body.id, body.data);
+    if (body.coll === 'todos') {
+      const previous = await this.prisma.document.findUnique({ where: { collection_id: { collection: 'todos', id: body.id } } });
+      const task = previous?.data as Record<string, any> | undefined;
+      if (task && ['art', 'video'].includes(task.calendarPiece))
+        return this.updateProductionPiece(user, body.id, body.data);
+      if (body.data.calendarPiece) throw new ForbiddenException('calendar_piece_is_server_managed');
+    }
     await this.validateSensitiveWrite(user, body.coll, body.id, body.data);
     await this.validatePortfolioWrite(user, body.coll, body.id, body.data);
     await this.validateTaskAndPublishing(user, body.coll, body.id, body.data);
@@ -104,6 +111,66 @@ export class DocumentsController {
     this.events.broadcast('calendars', id, result.data);
     for (const task of result.tasks) this.events.broadcast('todos', task.id, task.data);
     return { ok: true, data: result.data };
+  }
+
+
+  private async updateProductionPiece(user: any, id: string, input: Record<string, any>) {
+    const stamp = new Date().toISOString();
+    const result = await this.prisma.$transaction(async tx => {
+      const row = await tx.document.findUnique({ where: { collection_id: { collection: 'todos', id } } });
+      const before = row?.data as Record<string, any> | undefined;
+      if (!before || !['art', 'video'].includes(before.calendarPiece)) throw new BadRequestException('invalid_calendar_piece');
+      const member = user.memberId ? await tx.document.findUnique({ where: { collection_id: { collection: 'members', id: user.memberId } } }) : null;
+      const actor = member?.data as Record<string, any> | undefined;
+      const linked = !!actor && !actor.disabled && actor.accountId === user.id;
+      const leader = this.access.level(user) >= 3 || (linked && (actor!.leader === true || actor!.admin === true));
+      const assigned = linked && user.memberId === before.assigneeId;
+      if (!leader && !assigned) throw new ForbiddenException('calendar_piece_permission_denied');
+      const from = String(before.status), to = String(input.status || from);
+      const data: Record<string, any> = { ...before };
+      if (to !== from) {
+        const execute = assigned || leader;
+        const valid = (execute && from === 'Aberto' && to === 'Em execução')
+          || (execute && ['Em execução', 'Em ajustes'].includes(from) && to === 'Aguardando aprovação')
+          || (leader && !assigned && from === 'Aguardando aprovação' && ['Concluída', 'Em ajustes'].includes(to));
+        if (!valid) throw new ForbiddenException('invalid_calendar_piece_transition');
+        data.status = to;
+        if (to === 'Aguardando aprovação') {
+          if (!Array.isArray(before.files) || !before.files.length) throw new BadRequestException('calendar_piece_requires_attachment');
+          const deadline = new Date(stamp);
+          for (let count = 0; count < 4;) {
+            deadline.setUTCDate(deadline.getUTCDate() + 1);
+            if (deadline.getUTCDay() !== 0 && deadline.getUTCDay() !== 6) count++;
+          }
+          data.approvalDue = deadline.toISOString().slice(0, 10);
+          data.submittedAt = stamp;
+          data.submittedBy = user.id;
+          for (const key of ['pieceFormat', 'head', 'subhead']) if (typeof input[key] === 'string') data[key] = input[key].slice(0, 2000);
+        }
+        if (to === 'Concluída') { data.doneAt = stamp.slice(0, 10); data.approvedAt = stamp; data.approvedBy = user.id; }
+        if (to === 'Em ajustes') {
+          const comment = Array.isArray(input.comments) ? input.comments[input.comments.length - 1] : null;
+          const reason = String(comment?.text || '').trim();
+          if (reason.length < 3) throw new BadRequestException('calendar_piece_requires_adjustment_reason');
+          data.rounds = (Number(before.rounds) || 0) + 1;
+          data.comments = [...(Array.isArray(before.comments) ? before.comments : []), { text: reason.slice(0, 10000), by: user.id, at: stamp, kind: 'Ajustes solicitados' }];
+        }
+        data.history = [...(Array.isArray(before.history) ? before.history : []), { s: to, at: stamp, by: user.id }].slice(-200);
+      } else if (Array.isArray(input.files) && ['Aberto', 'Em execução', 'Em ajustes'].includes(from)) {
+        const known = new Set((Array.isArray(before.files) ? before.files : []).map((file: any) => file.assetId));
+        const added = input.files.filter((file: any) => file && typeof file.assetId === 'string' && !known.has(file.assetId));
+        for (const file of added) {
+          const asset = await tx.asset.findUnique({ where: { id: file.assetId } });
+          if (!asset || asset.owner !== user.id) throw new ForbiddenException('invalid_calendar_piece_attachment');
+          known.add(file.assetId);
+        }
+        data.files = [...(Array.isArray(before.files) ? before.files : []), ...added.map((file: any) => ({ assetId: file.assetId, name: String(file.name || '').slice(0, 500), type: String(file.type || '').slice(0, 200), at: stamp, by: user.id }))];
+      }
+      await tx.document.update({ where: { collection_id: { collection: 'todos', id } }, data: { data: data as Prisma.InputJsonValue, updatedAt: now(), updatedBy: user.id } });
+      return data;
+    });
+    this.events.broadcast('todos', id, result);
+    return { ok: true, data: result };
   }
 
   @Post('db/delete')
