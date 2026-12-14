@@ -199,6 +199,17 @@ function apCard(c){const rv=c.review||{};const by=apBy(c);const r=rv.round||1;co
   ${st==='Em aprovação'?`<span class="ap-by">${av(by)}<span>${esc(by?first(by):'—')} · ${esc(ago(rv.requestedAt))}</span></span>`:''}
   ${st==='Ajustes solicitados'?`<span class="ap-reason">${esc(rv.reason||'')}</span><span class="ap-by">${av(c.memberId||by)}<span>Com ${esc(first(c.memberId||by))} · pedido por ${esc(first(rv.decidedBy))} ${esc(ago(rv.decidedAt))}</span></span>`:''}
   ${st===AP_FREE?`<span class="row" style="gap:6px"><span class="pill p-ok">✓ ${esc(first(rv.decidedBy))} · ${fD(rv.decidedAt)}</span>${c.sentAt?'<span class="pill">Enviada ao grupo</span>':'<span class="pill p-alto">Falta enviar ao grupo</span>'}</span>`:''}</span></button>`}
+function apCalendarPieces(tab){
+ const mm=myMember(),lead=isLeader();
+ const visible=S.todos.filter(t=>['art','video'].includes(t.calendarPiece)&&(lead||t.assigneeId===mm?.id));
+ const status={fila:'Aguardando aprovação',ajustes:'Em ajustes',liberadas:'Concluída'}[tab];
+ const groups=new Map();
+ for(const t of visible){if(tkS(t)!==status)continue;if(!groups.has(t.calendarId))groups.set(t.calendarId,[]);groups.get(t.calendarId).push(t)}
+ return [...groups].map(([id,items])=>{const c=byId('calendars',id);if(!c)return '';const all=visible.filter(t=>t.calendarId===id);
+ const owners=[...new Set(items.map(t=>t.assigneeId))];
+ return `<section class="sec" style="margin:16px 0"><div style="background:#171717;color:white;border-radius:8px;padding:12px"><b>${esc(cName(c.clientId))} · ${esc(calMonthL(c.month))}</b><small style="display:block">Entrega ${fD(c.due)} · ${all.filter(t=>tkS(t)==='Concluída').length} aprovada(s) · ${all.filter(t=>tkS(t)==='Aguardando aprovação').length} aguardando</small></div>${owners.map(owner=>`<h3 style="margin-top:12px">${esc(mName(owner))}</h3><div class="list">${items.filter(t=>t.assigneeId===owner).map(t=>`<div class="item" style="display:flex;flex-wrap:wrap;gap:8px"><span style="flex:1"><b>${esc(t.title)}</b><small style="display:block">${esc(tkS(t))}${t.approvalDue?' · Aprovação até '+fD(t.approvalDue):''}</small></span>${(t.files||[]).map(file=>`<button class="btn" data-act="file-dl" data-asset="${esc(file.assetId)}" data-name="${esc(file.name)}">Baixar ${esc(file.name)}</button>`).join('')}<button class="btn primary" data-act="task-open" data-id="${esc(t.id)}">${lead&&tab==='fila'&&t.assigneeId!==mm?.id?'Revisar peça':'Abrir tarefa'}</button></div>`).join('')}</div>`).join('')}</section>`
+ }).join('')
+}
 function vAprovacoes(){const tab=ui.apTab||'fila';const can=canApprove();const mm=myMember();const full=can||isAdmin();const own=c=>!!mm&&((c.memberId||'')===mm.id||apBy(c)===mm.id);const vis=c=>full||own(c);
  const typ=ui.apType||'all';const cfFull=cfDecider()||isAdmin();const visC=c=>cfFull||cfMineCal(c);
  const Q=apQueue().filter(vis),A=apAdj().filter(vis),F=apFree().filter(c=>vis(c)&&(!c.sentAt||daysSince((c.sentAt||'').slice(0,10))<=30));
@@ -208,15 +219,15 @@ function vAprovacoes(){const tab=ui.apTab||'fila';const can=canApprove();const m
  const items=(cr,cal,key,ck,desc)=>{const L=[...(typ==='cal'?[]:cr.map(c=>({t:key(c)||'',h:apCard(c)}))),...(typ==='cr'?[]:cal.map(c=>({t:ck(c)||'',h:cfCard(c)})))];L.sort((a,b)=>desc?String(b.t).localeCompare(String(a.t)):String(a.t).localeCompare(String(b.t)));return L.map(x=>x.h)};
  const L={fila:items(Q,CQ,apReqAt,c=>cfLast(c).at),ajustes:items(A,CA,c=>c.review?.decidedAt,c=>cfLast(c).decidedAt,1),liberadas:items(F,CF,c=>c.review?.decidedAt,c=>c.approvedAt,1)}[tab]||[];
  const empty={fila:['Nada aguardando aprovação','Quando alguém enviar uma peça ou uma etapa de calendário, ela aparece aqui.'],ajustes:['Nada em ajuste','Peças e etapas de calendário devolvidas ficam aqui até a nova versão.'],liberadas:['Nada liberado ainda','Peças aprovadas e calendários com validação final aprovada aparecem aqui, prontos para o cliente.']}[tab];
- const myCQ=CQ.filter(c=>cfLast(c).by!==mm?.id);
+ const myCQ=CQ.filter(c=>cfLast(c).by!==mm?.id);const pieces=typ==='cr'?'':apCalendarPieces(tab);
  return `<div class="head"><div><h1>${full||cfFull?'Aprovações':'Minhas aprovações'}</h1><p>${full||cfFull?'':'Você vê só o que enviou. '}Peças avulsas e etapas dos calendários (pré-calendário, artes e validação final) passam por aqui. ${esc(apNames())} aprovam ou devolvem com o motivo.</p></div>
   <div class="row"><button class="btn" data-act="ap-link">+ Enviar por link</button><button class="btn primary" data-act="ap-upload">↑ Enviar peça para aprovação</button></div></div>
  <div class="ap-top">${subTabs('ap-tab',tab,[['fila','Aguardando aprovação',T(Q,CQ)],['ajustes','Em ajuste com o criador',T(A,CA)],['liberadas','Liberadas para o cliente',T(F.filter(c=>!c.sentAt),CF)]])}
-  <div class="ap-tsw" role="group" aria-label="Tipo de material">${[['all','Todos'],['cr','Criativos'],['cal','Calendários']].map(([v,l])=>`<button data-act="cf-type" data-v="${v}" aria-pressed="${typ===v}">${l}</button>`).join('')}</div></div>
+  <div class="ap-tsw" role="group" aria-label="Tipo de material">${[['all','Todos'],['cr','Outras demandas'],['cal','Calendários']].map(([v,l])=>`<button data-act="cf-type" data-v="${v}" aria-pressed="${typ===v}">${l}</button>`).join('')}</div></div>
  ${tab==='fila'&&can&&Q.length&&typ!=='cal'?`<div class="ap-start"><p><b>${Q.length} peça${Q.length>1?'s':''} esperando você.</b> Abra e decida uma por uma: a próxima abre sozinha, da mais antiga para a mais nova.</p><button class="btn primary" data-act="ap-review" data-id="${Q[0].id}">Começar a aprovar peças</button></div>`:''}
  ${tab==='fila'&&cfDecider()&&myCQ.length&&typ!=='cr'?`<div class="ap-start"><p><b>${myCQ.length} etapa${myCQ.length>1?'s':''} de calendário aguardando você.</b> A mais antiga primeiro. Aprovada, o calendário libera a próxima etapa sozinho.</p><button class="btn primary" data-act="cf-review" data-id="${myCQ[0].id}">Analisar calendários</button></div>`:''}
  ${tab==='ajustes'&&(mineA.length||mineCA.length)?`<div class="alertbox"><span>!</span><div><b>${mineA.length+mineCA.length} ${mineA.length+mineCA.length>1?'itens seus voltaram':'item seu voltou'} para ajuste.</b> Abra, veja o pedido e envie a nova versão.</div></div>`:''}
- ${L.length?`<div class="ap-grid">${L.join('')}</div>`:emptyBox(empty[0],empty[1])}
+ ${pieces}${L.length?`<div class="ap-grid">${L.join('')}</div>`:pieces?'':emptyBox(empty[0],empty[1])}
  <p class="ap-who"><span>Quem aprova:</span>${approvers().map(m=>`<span class="row" style="gap:6px;flex-wrap:nowrap">${av(m.id)}${esc(m.name)}</span>`).join('')||'<span>ninguém definido</span>'}${isAdmin()?`<button class="lnk" data-act="ap-who">Alterar</button>`:''}<span style="flex-basis:100%">Basta uma aprovação para liberar. Nas etapas de calendário, a liderança também aprova, e ninguém aprova o próprio envio.</span></p>`}
 function apWhoModal(){const sel=new Set(approvers().map(m=>m.id));
  openModal(`<div class="mh"><h2>Quem aprova as peças</h2><button class="x" data-act="close" aria-label="Fechar">×</button></div>
