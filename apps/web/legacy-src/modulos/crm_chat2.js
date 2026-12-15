@@ -14,7 +14,7 @@ COLS.push('chat_channels','chat_cfg');S.chat_channels=[];S.chat_cfg=[];
 if(!VIEWS.some(v=>v[0]==='chat')){const i=VIEWS.findIndex(v=>v[0]==='aprovacoes');VIEWS.splice(i>=0?i+1:VIEWS.length,0,['chat','Chat','Chat'])}
 if(!VIEWS_COM.includes('chat'))VIEWS_COM.push('chat');
 try{delete VIEW_ALIAS.chat}catch(e){}
-function viewOk(k){if(!VIEWS.some(v=>v[0]===k))return false;if(mode==='wait')return true;if(k==='chat')return true;const mm=myMember();
+function viewOk(k){if(!VIEWS.some(v=>v[0]===k))return false;if(mode==='wait')return true;if(k==='chat')return true;if(k==='atendimento')return pgAllowed();const mm=myMember();
  if(mm&&Array.isArray(mm.views)&&mm.views.length)return mm.views.includes(k);
  if(mm&&mm.area==='Comercial'&&!isAdmin())return VIEWS_COM.includes(k);
  if(['producao','equipe'].includes(k))return isAdmin();return true}
