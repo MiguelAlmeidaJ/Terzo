@@ -100,7 +100,7 @@ const REL_VID=['Reels','Vídeo longo','Captação audiovisual'];
 `;document.head.appendChild(st)})();
 
 /* ---------- fonte única: responsável, início, situação ---------- */
-function relDesigner(c){if(!c)return'';if(c.designerId&&byId('members',c.designerId))return c.designerId;
+function relDesigner(c){if(!c)return'';if(Object.prototype.hasOwnProperty.call(c,'designerId'))return c.designerId&&byId('members',c.designerId)?c.designerId:'';
  const mt=String(c.packageNotes||'').match(/Calend[áa]rio:\s*([^·\n]+)/i);if(!mt)return'';const nm=calNorm(mt[1]);
  const m=S.members.find(x=>calNorm(x.name)===nm)||S.members.find(x=>nm&&calNorm(x.name).split(' ')[0]===nm.split(' ')[0]&&calNorm(x.name).split(' ').pop()===nm.split(' ').pop());return m?m.id:''}
 const relStart=c=>c.contractStart||c.closedAt||'';
@@ -266,7 +266,7 @@ function relDesignerForm(id){const c=byId('clients',id);const cur=relDesigner(c)
  formModal({title:'Designer responsável · '+c.name,values:{designerId:cur,designerSince:c.designerSince||''},back:()=>{},fields:[
   {k:'designerId',l:'Designer responsável pela conta',t:'select',o:opts,empty:'A definir',full:1,hint:'É a carteira do designer. Os novos calendários do cliente já vêm com essa pessoa.'},
   {k:'designerSince',l:'Responsável desde',t:'date'}],
-  onSave:async v=>{const cur0=byId('clients',id);const was=relDesigner(cur0);const mm=myMember();const rec={...cur0,designerId:v.designerId,designerSince:v.designerSince||(v.designerId!==was?today():cur0.designerSince||'')};
+  onSave:async v=>{const cur0=byId('clients',id);const was=relDesigner(cur0);const mm=myMember();const rec={...cur0,designerId:v.designerId||null,designerSince:v.designerId?(v.designerSince||(v.designerId!==was?today():cur0.designerSince||'')):''};
    if(v.designerId!==was||!cur0.designerId)rec.designerHist=[...(cur0.designerHist||[]),{at:new Date().toISOString(),by:mm?.id||'',from:was||'',to:v.designerId||''}];
    await put('clients',id,rec);toast('Designer responsável atualizado')}})}
 function relAgreeForm(id){const c=byId('clients',id);const ag=relAgreement(c);const it=k=>ag?.items?.find(i=>i.id===k);
@@ -361,11 +361,11 @@ try{document.documentElement.setAttribute('data-theme','light')}catch(e){}
 // Editor principal vive no próprio documento clients; a API registra o histórico com hora do servidor.
 function relVideoOwnerForm(id){
  const c=byId('clients',id);if(!c||!isAdmin())return;
- const eligible=S.members.filter(m=>!m.disabled&&(String(m.area||'').toLowerCase().includes('audiovisual')||/otávio|leonardo|bruno/i.test(m.name||''))).sort((a,b)=>a.name.localeCompare(b.name,'pt'));
+ const eligible=S.members.filter(m=>!m.disabled&&(/audiovisual|design/i.test(String(m.area||''))||m.id===c.designerId)).sort((a,b)=>a.name.localeCompare(b.name,'pt'));
  formModal({title:'Editor de vídeo principal · '+c.name,values:{videoEditorId:c.videoEditorId||''},fields:[{k:'videoEditorId',l:'Editor de vídeo principal',t:'select',o:eligible.map(m=>({v:m.id,l:m.name})),empty:'Não definido',full:1}],onSave:async v=>{
  const current=byId('clients',id);if(!current)return;
  if(v.videoEditorId&&(!byId('members',v.videoEditorId)||byId('members',v.videoEditorId).disabled)){toast('Editor indisponível');throw new Error('editor')}
- await put('clients',id,{...current,videoEditorId:v.videoEditorId});
+ await put('clients',id,{...current,videoEditorId:v.videoEditorId||null});
  toast('Editor principal atualizado');
  }});
 }

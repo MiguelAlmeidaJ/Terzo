@@ -78,3 +78,51 @@ test('Presença: pausa outro exige motivo e transições criam eventos', async (
   assert.ok(events.every(e => typeof e.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.day)));
   assert.ok(events.every(e => e.at instanceof Date));
 });
+
+
+test('Carteira: perfil salva mesmo com histórico antigo ou adulterado no navegador', async () => {
+  const history = [{ role: 'designer', fromId: '', toId: 'm_designer', changedBy: actor.id }];
+  const fx = documentFixture({ name: 'Cliente', designerId: 'm_designer', ownerHistory: history });
+  const data = { name: 'Cliente', designerId: 'm_designer', ownerHistory: [], profile: { style: 'expressivo' } };
+  await fx.controller.set({ coll: 'clients', id: 'c1', data }, {} as any);
+  assert.deepEqual(fx.saved().ownerHistory, history);
+  assert.equal(fx.saved().profile.style, 'expressivo');
+});
+test('Carteira: remove responsáveis e permite designer como editor de vídeo', async () => {
+  const fx = documentFixture({ name: 'Cliente', designerId: 'm_designer', videoEditorId: 'm_editor' });
+  await fx.controller.set({ coll: 'clients', id: 'c1', data: { name: 'Cliente', designerId: null, videoEditorId: null } }, {} as any);
+  assert.equal(fx.saved().designerId, null);
+  assert.equal(fx.saved().videoEditorId, null);
+  assert.deepEqual(fx.saved().ownerHistory.map((h: any) => h.toId), ['', '']);
+  const editor = documentFixture({ name: 'Cliente' });
+  await editor.controller.set({ coll: 'clients', id: 'c1', data: { name: 'Cliente', videoEditorId: 'm_designer' } }, {} as any);
+  assert.equal(editor.saved().videoEditorId, 'm_designer');
+});
+
+
+test('Calendário: criação atômica de 8 artes e 4 vídeos com prazo no mês anterior', async () => {
+  const persisted: any[] = [];
+  const broadcasts: any[] = [];
+  let committed = false;
+  const tx: any = { document: {
+    findUnique: async ({where}: any) => where.collection_id.collection === 'clients'
+      ? {data: {stage: 'Fechado', designerId: 'm_designer', videoEditorId: 'm_editor'}} : null,
+    findMany: async () => team,
+    create: async ({data}: any) => { persisted.push(data); },
+    createMany: async ({data}: any) => { persisted.push(...data); },
+  }};
+  const prisma: any = {$transaction: async (run: any) => {const result = await run(tx); committed = true; return result;}};
+  const controller = new DocumentsController(prisma, {requireReady: async () => ({user: actor})} as any,
+    access as any, {broadcast: (...args: any[]) => {assert.ok(committed); broadcasts.push(args);}} as any);
+  const response = await controller.set({coll: 'calendars', id: 'cal__c1__2027-01',
+    data: {clientId: 'c1', month: '2027-01', generatePieces: true}}, {} as any);
+  assert.equal(response.data.stage, 'producao');
+  assert.equal(response.data.due, '2026-12-22');
+  assert.equal(persisted.length, 13);
+  const tasks = persisted.filter(p => p.collection === 'todos');
+  assert.equal(tasks.filter(t => t.data.calendarPiece === 'art' && t.data.assigneeId === 'm_designer').length, 8);
+  assert.equal(tasks.filter(t => t.data.calendarPiece === 'video' && t.data.assigneeId === 'm_editor').length, 4);
+  assert.ok(tasks.every(t => t.data.calendarId === 'cal__c1__2027-01' && t.data.due === '2026-12-22'));
+  assert.equal(new Set(tasks.map(t => t.id)).size, 12);
+  assert.equal(broadcasts.length, 13);
+});

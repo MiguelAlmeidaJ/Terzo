@@ -723,7 +723,7 @@ const VIEWS=[['meudia','Meu dia','Meu dia'],['painel','Painel','Painel'],['produ
 function svg(k){return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${IC[k]}</svg>`}
 function renderNav(){const wc=mode==='wait'?0:waiting().length;
  const b=(k,l)=>`<button data-act="nav" data-v="${k}" ${ui.view===k?'aria-current="page"':''}>${svg(k)}<span>${l}</span>${(()=>{const n=k==='chat'&&mode!=='wait'?chatUnreadAll():k==='projetos'?wc:k==='meudia'&&mode!=='wait'&&myMember()?openTasks(t=>t.assigneeId===myMember().id).filter(t=>taskState(t)!=='ok').length:k==='follow'&&mode!=='wait'?S.follows.filter(f=>f.status!=='Feito'&&fuState(f)!=='ok'&&(!myMember()||isAdmin()||fuOwns(f,myMember().id))).length:0;return n?`<span class="badge">${n}</span>`:''})()}</button>`;
- $('#nav').innerHTML=VIEWS.map(([k,l])=>b(k,l)).join('');$('#mobnav').innerHTML=VIEWS.map(([k,,s])=>b(k,s)).join('');
+ $('#nav').innerHTML=VIEWS.filter(([k])=>k!=='atendimento'||mode==='wait'||pgAllowed()).map(([k,l])=>b(k,l)).join('');$('#mobnav').innerHTML=VIEWS.filter(([k])=>k!=='atendimento'||mode==='wait'||pgAllowed()).map(([k,,s])=>b(k,s)).join('');
  const mm=mode==='wait'?null:myMember();
  $('#whoami').innerHTML=mm?`<div class="who"><button class="who-me" data-act="profile" data-id="${mm.id}" title="Meu perfil">${meAv(mm,32)}<span style="min-width:0"><b>${esc(mm.name)}</b><small>${esc(mm.area)}${isAdmin()?' · Administrador':''}</small></span></button><button class="who-x" data-act="unlink-me" title="Desvincular minha conta">Trocar</button></div>`
   :me.id&&mode==='db'?`<button class="who" data-act="link-open" style="width:100%;text-align:left"><span class="av" style="background:#333">?</span><span><b>Conta não vinculada</b><small>Toque para dizer quem é você</small></span></button>`:''}
@@ -2647,11 +2647,9 @@ function handoffForm(id,back){const c=byId('clients',id);if(!c)return;const rel=
    rec.handoff={decisor:v.decisor,canal:v.canal,expectations:v.expectations,promises:v.promises,personal:v.personal,at:today(),by:myMember()?.id||'',sellerId:cur.ownerId||myMember()?.id||''};
    rec.onboarding={...(rec.onboarding||{}),services:v.services};
    await put('clients',id,rec);await cancelCadence(id);
-   await put('todos',uid(),{title:'Kickoff com '+cur.name,clientId:id,assigneeId:v.relId,status:'Aberto',tipo:'Reunião',categoria:'Não se aplica',subcategoria:'Não se aplica',nivel:'2',qtd:1,formato:'Remoto',requester:cur.ownerId?mName(cur.ownerId):actor(),due:ymd(addD(new Date(),2)),createdAt:today(),openedAt:new Date().toISOString(),
-    desc:['Cliente fechou. Agendar e conduzir o kickoff e iniciar o onboarding (checklist na ficha do cliente).','Serviços: '+(v.services.map(sName).filter(Boolean).join(', ')||'—'),'Valor: '+money(v.value)+'/mês','Quem decide: '+v.decisor+' · canal: '+v.canal,'Expectativa (90 dias): '+v.expectations,v.promises&&'Combinado na venda: '+v.promises,v.personal&&'Pontos de atenção: '+v.personal].filter(Boolean).join('\n')});
-   sysPost(`🎉 **${cur.name}** fechou negócio${cur.ownerId?' com **'+first(cur.ownerId)+'**':''}. Passagem de bastão para **${first(v.relId)}**: kickoff em até 2 dias.`,{act:'open-client',id});
-   toast(cur.name+' fechou negócio. Kickoff criado para '+mName(v.relId))}});
- const mb=$('#modal .mb');if(mb)mb.insertAdjacentHTML('afterbegin',`<div class="note"><p><b>Passagem de bastão.</b> Registre o que foi vendido e combinado para o Relacionamento assumir o cliente sem perder informação. Ao salvar, o cliente vai para Fechado, a cadência comercial é encerrada e uma tarefa de kickoff é criada.</p></div>`)}
+   sysPost(`🎉 **${cur.name}** fechou negócio${cur.ownerId?' com **'+first(cur.ownerId)+'**':''}. Passagem de bastão para **${first(v.relId)}** registrada.`,{act:'open-client',id});
+   toast(cur.name+' fechou negócio. Passagem de bastão registrada.')}});
+ const mb=$('#modal .mb');if(mb)mb.insertAdjacentHTML('afterbegin',`<div class="note"><p><b>Passagem de bastão.</b> Registre o que foi vendido e combinado para o Relacionamento assumir o cliente sem perder informação. Ao salvar, o cliente vai para Fechado, a cadência comercial é encerrada sem criar tarefas automáticas.</p></div>`)}
 function handoffView(id){const c=byId('clients',id);const h=c?.handoff;if(!h)return;
  openModal(`<div class="mh"><div><h2>Passagem de bastão · ${esc(c.name)}</h2><div style="font-size:13px;color:var(--muted)">Registrada em ${fD(h.at)}/${esc((h.at||'').slice(0,4))}${h.by?' por '+esc(mName(h.by)):''} · vendido por ${esc(mName(h.sellerId||c.ownerId))}</div></div><button class="x" data-act="close" aria-label="Fechar">×</button></div>
  <div class="mb"><div class="tk-info">${[['Serviços',(c.onboarding?.services||[]).map(sName).filter(Boolean).join(', ')],['Valor mensal',money(c.value)],['Relacionamento',mName(relOwner(c))],['Início',fD(c.contractStart)],['Fim',fD(c.contractEnd)],['Reajuste',fD(c.reajusteDate)],['Quem decide',h.decisor],['Canal preferido',h.canal]].map(([l,v])=>`<div><span>${l}</span><b>${esc(v||'—')}</b></div>`).join('')}</div>
@@ -3043,13 +3041,13 @@ function renderNav(){const mm=mode==='wait'?null:myMember();const adm=mode!=='wa
   if(k==='comercial')return S.follows.filter(f=>f.status!=='Feito'&&isCad(f)&&fuState(f)!=='ok'&&(adm||!mm||fuOwns(f,mm.id))).length;
   return 0};
  const b=(k,l)=>{const n=badge(k);return `<button data-act="nav" data-v="${k}" ${ui.view===k?'aria-current="page"':''}>${svg(k)}<span>${l}</span>${n?`<span class="badge">${n}</span>`:''}</button>`};
- $('#nav').innerHTML=VIEWS.map(([k,l])=>b(k,l)).join('');$('#mobnav').innerHTML=VIEWS.map(([k,,s])=>b(k,s)).join('');
+ $('#nav').innerHTML=VIEWS.filter(([k])=>k!=='atendimento'||mode==='wait'||pgAllowed()).map(([k,l])=>b(k,l)).join('');$('#mobnav').innerHTML=VIEWS.filter(([k])=>k!=='atendimento'||mode==='wait'||pgAllowed()).map(([k,,s])=>b(k,s)).join('');
  $('#whoami').innerHTML=mm?`<div class="who"><button class="who-me" data-act="profile" data-id="${mm.id}" title="Meu perfil">${meAv(mm,32)}<span style="min-width:0"><b>${esc(mm.name)}</b><small>${esc(mm.area)}${isAdmin()?' · Administrador':''}</small></span></button><button class="who-x" data-act="unlink-me" title="Desvincular minha conta">Trocar</button></div>`
   :me.id&&mode==='db'?`<button class="who" data-act="link-open" style="width:100%;text-align:left"><span class="av" style="background:#333">?</span><span><b>Conta não vinculada</b><small>Toque para dizer quem é você</small></span></button>`:''}
 function refresh(){if(mode==='wait')return;applyMine();if(VIEW_ALIAS[ui.view])ui.view=aliasView(ui.view);renderNav();
  const a=document.activeElement,id=a&&a.id&&$('#main').contains(a)?a.id:null,ss=id?a.selectionStart:null;
  resolveNames();autoLink();applyMine();
- $('#main').innerHTML=linkBanner()+({meudia:vMeuDia,painel:vPainel,producao:vProducao,clientes:vClientes,comercial:vComercial,estrategia:vEstrategia,planejamento:vPlanejamento,agenda:vAgenda,criativos:vCriativos,validacaocliente:vValidacaoCliente,equipe:vEquipe}[ui.view]||vPainel)();
+ $('#main').innerHTML=linkBanner()+({meudia:vMeuDia,painel:vPainel,producao:vProducao,clientes:vClientes,comercial:vComercial,estrategia:vEstrategia,planejamento:vPlanejamento,agenda:vAgenda,criativos:vCriativos,validacaocliente:vValidacaoCliente,calendarios:vCalendarios,aprovacoes:vAprovacoes,atendimento:vProgramacao,editorial:vEditorialTerzo,equipe:vEquipe}[ui.view]||vPainel)();
  if(id){const n=document.getElementById(id);if(n){n.focus();try{n.setSelectionRange(ss,ss)}catch(e){}}}
  cwRender();
  if(modalCtx&&modalCtx.rerender){const f=document.activeElement;if(!(f&&$('#modal').contains(f)&&/^(TEXTAREA|INPUT)$/.test(f.tagName)))modalCtx.rerender()}}
