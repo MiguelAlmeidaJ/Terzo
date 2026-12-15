@@ -416,7 +416,11 @@ export class ClientApprovalService {
         await db.document.update({where:{collection_id:{collection:'todos',id:taskId}},data:{data:updated as Prisma.InputJsonValue,updatedAt:time,updatedBy:'client:'+name}});
         taskUpdates.push({id:taskId,data:updated});
       }
-      const calendar = {...c,stage:nextStage,clientResponses:responses,clientRespondedAt:stamp,clientResponseHistory:[...(c.clientResponseHistory||[]),{version:snapshot.version,responses}],history:[...(c.history||[]),{k:'cliente',to:nextStage,at:stamp,by:name}]};
+      const programming = approved ? {
+        status:'pronto_programar', createdAt:stamp, checkedPostIds:[],
+        posts:(c.posts||[]).map((p:any)=>({id:p.id,taskId:p.taskId,date:p.date,time:p.time,format:p.format,head:p.head,caption:p.caption,files:p.files||[],cta:p.cta||'',hashtags:p.hashtags||'',subhead:p.subhead||'',slides:p.slides||''}))
+      } : undefined;
+      const calendar = {...c,...(programming?{programming}:{}),stage:nextStage,clientResponses:responses,clientRespondedAt:stamp,clientResponseHistory:[...(c.clientResponseHistory||[]),{version:snapshot.version,responses}],history:[...(c.history||[]),{k:'cliente',to:nextStage,at:stamp,by:name}]};
       await db.document.update({where:{collection_id:{collection:'calendars',id:row.targetId}},data:{data:calendar as Prisma.InputJsonValue,updatedAt:time,updatedBy:'client:'+name}});
       await db.clientApproval.update({where:{id:row.id},data:{status:approved?'approved':'changes',decidedBy:name,decidedAt:time,snapshot:{...snapshot,responses} as unknown as Prisma.InputJsonValue,sourceUpdatedAt:time}});
       return {calendar,status:approved?'approved':'changes',responses,taskUpdates};
