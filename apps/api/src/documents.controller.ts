@@ -185,10 +185,27 @@ export class DocumentsController {
         const calendarId = String(before.calendarId);
         const parent = await tx.document.findUnique({ where: { collection_id: { collection: 'calendars', id: calendarId } } });
         const c = parent?.data as Record<string, any> | undefined;
-        if (c?.productionVersion === 2 && c.stage === 'producao' && Array.isArray(c.taskIds) && c.taskIds.length > 0) {
+        if (c?.productionVersion === 2 && ['producao','ajustes_cliente'].includes(c.stage) && Array.isArray(c.taskIds) && c.taskIds.length > 0) {
           const rows = await tx.document.findMany({ where: { collection: 'todos', id: { in: c.taskIds } } });
           const pieces = rows.map(r => ({ id: r.id, ...(r.data as Record<string, any>) }));
           if (pieces.length === c.taskIds.length && pieces.every(p => p.status === 'Concluída' && p.calendarId === calendarId)) {
+            if (c.stage === 'ajustes_cliente') {
+              const copyId = String(c.copyTaskId || '');
+              const copyRow = await tx.document.findUnique({where:{collection_id:{collection:'todos',id:copyId}}});
+              const previousCopy = copyRow?.data as Record<string,any> | undefined;
+              if (!previousCopy?.calendarCopy || previousCopy.calendarId!==calendarId || copyId!==calendarId+'__copy') throw new BadRequestException('invalid_copy_task');
+              const changed = new Set((c.clientResponses||[]).filter((r:any)=>r.decision==='changes'&&['art','both'].includes(r.adjustmentType)).map((r:any)=>r.id));
+              const posts = (c.posts||[]).map((p:any)=>{
+                if (!changed.has(p.id)) return p;
+                const piece = pieces.find(x=>x.id===p.taskId);
+                if (!piece) throw new BadRequestException('invalid_calendar_piece');
+                return {...p,files:piece.files||[],format:piece.pieceFormat||p.format,head:piece.head||p.head,subhead:piece.subhead||p.subhead};
+              });
+              copyTask = {...previousCopy,status:'Em ajustes',doneAt:'',history:[...(previousCopy.history||[]),{s:'Em ajustes',at:stamp,by:user.id,note:'Peças corrigidas e aprovadas'}],comments:[...(previousCopy.comments||[]),...(c.clientResponses||[]).filter((r:any)=>r.decision==='changes').map((r:any)=>({text:r.comment,at:stamp,by:'client:'+String(r.name||''),kind:'Ajustes do cliente'}))]};
+              await tx.document.update({where:{collection_id:{collection:'todos',id:copyId}},data:{data:copyTask as Prisma.InputJsonValue,updatedAt:now(),updatedBy:user.id}});
+              calendar = {...c,stage:'copy',posts,history:[...(c.history||[]),{at:stamp,by:user.id,k:'etapa',to:'copy'}]};
+              await tx.document.update({where:{collection_id:{collection:'calendars',id:calendarId}},data:{data:calendar as Prisma.InputJsonValue,updatedAt:now(),updatedBy:user.id}});
+            } else {
             const client = await tx.document.findUnique({ where: { collection_id: { collection: 'clients', id: c.clientId } } });
             const cl = (client?.data || {}) as Record<string, any>;
             const [year, month] = String(c.month).split('-').map(Number);
@@ -205,6 +222,7 @@ export class DocumentsController {
             await tx.document.create({ data: { collection:'todos', id:copyId, data:copyTask as Prisma.InputJsonValue, updatedAt:now(), updatedBy:user.id } });
             calendar = { ...c, stage:'copy', copyTaskId:copyId, posts, history:[...(c.history || []), { at:stamp, by:user.id, k:'etapa', to:'copy' }] };
             await tx.document.update({ where:{collection_id:{collection:'calendars',id:calendarId}}, data:{data:calendar as Prisma.InputJsonValue,updatedAt:now(),updatedBy:user.id} });
+            }
           }
         }
       }
@@ -243,6 +261,7 @@ export class DocumentsController {
         edited = posts.map((p:any)=>{
           const incoming = byId.get(p.id) as any;
           if (!incoming) throw new BadRequestException('invalid_copy_post');
+          if ((c.clientResponses||[]).some((r:any)=>r.id===p.id&&r.decision==='approved')) return p;
           const next = {...p};
           for (const key of ['format','head','subhead','caption','cta','hashtags','slides','date','time']) next[key] = String(incoming[key] || '').slice(0,10000);
           const date = new Date(next.date+'T12:00:00Z');
