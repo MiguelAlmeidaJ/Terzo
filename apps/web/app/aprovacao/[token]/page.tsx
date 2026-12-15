@@ -24,7 +24,7 @@ function friendlyError(code: string) {
   const map: Record<string, string> = {
     link_not_found: 'Este endereço de aprovação não existe.',
     link_expired_or_revoked: 'Este link expirou ou foi revogado. Solicite um novo link à agência.',
-    material_updated_request_new_link: 'O material foi atualizado desde o envio. Solicite um novo link para analisar a versão atualizada.',
+    material_updated_request_new_link: 'O material foi atualizado. Recarregue a página para conferir a versão atual.',
     already_decided: 'Esta validação já recebeu uma resposta.',
     name_required: 'Informe o seu nome para registrar a decisão.',
     comment_required: 'Descreva os ajustes necessários para a agência.',
@@ -46,9 +46,10 @@ function ProductionReview({data,token,onDone}:{data:Approval;token:string;onDone
   const [working,setWorking]=useState(false);
   const [error,setError]=useState('');
   const locked=data.status!=='pending';
+  const preserved=new Set((data.snapshot.responses||[]).filter(r=>r.decision==='approved').map(r=>r.id));
   const complete=(p:ProductionPost)=>{const a=answers[p.id];return !!a&&(a.decision==='approved'||(!!a.adjustmentType&&a.comment.trim().length>=3))};
   const answered=posts.filter(complete).length;
-  const update=(id:string,patch:Partial<PostAnswer>)=>setAnswers(prev=>({...prev,[id]:{id,decision:'changes',adjustmentType:'',comment:'',...prev[id],...patch}}));
+  const update=(id:string,patch:Partial<PostAnswer>)=>{if(preserved.has(id))return;setAnswers(prev=>({...prev,[id]:{id,decision:'changes',adjustmentType:'',comment:'',...prev[id],...patch}}));};
   const files=(p:ProductionPost)=>(p.assetIds||[]).flatMap(id=>data.snapshot.files.filter(f=>f.assetId===id));
   const url=(f:Attachment)=>'/api/public-approvals/'+encodeURIComponent(token)+'/file/'+encodeURIComponent(f.assetId||'');
   const media=(f:Attachment|undefined,thumb=false)=>!f?<div className="production-placeholder">Sem prévia</div>:f.mime?.startsWith('image/')&&f.mime!=='image/svg+xml'?<img src={url(f)} alt={f.name} loading="lazy"/>:f.mime?.startsWith('video/')?<video src={url(f)} controls={!thumb} preload="metadata" playsInline/>:<a href={url(f)} target="_blank" rel="noreferrer">{f.name} ↗</a>;
@@ -63,14 +64,14 @@ function ProductionReview({data,token,onDone}:{data:Approval;token:string;onDone
     }catch(e){setError(e instanceof Error?e.message:'Não foi possível enviar as respostas.')}finally{setWorking(false)}
   }
   return <section className="production-review">
-    <header className="production-header"><small>PLANEJAMENTO DE CONTEÚDO · INSTAGRAM</small><h1>{data.snapshot.clientName}</h1><p>{data.snapshot.month?new Date(data.snapshot.month+'-01T12:00:00Z').toLocaleDateString('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'}):data.title}</p></header>
+    <header className="production-header"><small>PLANEJAMENTO DE CONTEÚDO · INSTAGRAM · VERSÃO {data.snapshot.version||1}</small><h1>{data.snapshot.clientName}</h1><p>{data.snapshot.month?new Date(data.snapshot.month+'-01T12:00:00Z').toLocaleDateString('pt-BR',{month:'long',year:'numeric',timeZone:'UTC'}):data.title}</p></header>
     <nav className="production-tabs" aria-label="Visualização"><button aria-pressed={view==='feed'} onClick={()=>setView('feed')}>Feed</button><button aria-pressed={view==='grid'} onClick={()=>setView('grid')}>Grade</button></nav>
     {view==='grid'?<div className="production-grid">{posts.map(p=><button className="production-tile" key={p.id} onClick={()=>{setView('feed');requestAnimationFrame(()=>requestAnimationFrame(()=>document.getElementById('post-'+p.id)?.scrollIntoView({block:'start',behavior:'smooth'})))}}>{media(files(p)[0],true)}<span>{status(p)}</span></button>)}</div>:<div className="production-feed">{posts.map((p,i)=>{const attachments=files(p),index=Math.min(slides[p.id]||0,Math.max(0,attachments.length-1)),a=answers[p.id];return <article id={'post-'+p.id} key={p.id} className="production-post">
       <header><strong>Publicação {i+1}</strong><span>{p.date.split('-').reverse().join('/')} {p.time} · {p.format}</span></header>
       <div className="production-media">{media(attachments[index])}{attachments.length>1&&<><button className="production-prev" aria-label="Imagem anterior" onClick={()=>setSlides(v=>({...v,[p.id]:(index+attachments.length-1)%attachments.length}))}>‹</button><button className="production-next" aria-label="Próxima imagem" onClick={()=>setSlides(v=>({...v,[p.id]:(index+1)%attachments.length}))}>›</button><span className="production-counter">{index+1}/{attachments.length}</span></>}</div>
       {attachments.length>1&&<div className="production-dots">{attachments.map((_,n)=><button key={n} aria-label={'Imagem '+(n+1)} aria-pressed={n===index} onClick={()=>setSlides(v=>({...v,[p.id]:n}))}/>)}</div>}
       <div className="production-copy">{p.head&&<h3>{p.head}</h3>}{p.subhead&&<strong>{p.subhead}</strong>}<p>{p.caption}</p>{p.cta&&<p>{p.cta}</p>}{p.hashtags&&<p>{p.hashtags}</p>}{p.slides&&<details><summary>Texto dos slides</summary><p>{p.slides}</p></details>}
-      <span className="production-status">{status(p)}</span>{!locked&&<div className="production-actions"><button aria-pressed={a?.decision==='approved'} onClick={()=>update(p.id,{decision:'approved',adjustmentType:'',comment:''})}>✓ Aprovar</button><button aria-pressed={a?.decision==='changes'} onClick={()=>update(p.id,{decision:'changes'})}>Pedir ajuste</button></div>}
+      <span className="production-status">{status(p)}</span>{!locked&&!preserved.has(p.id)&&<div className="production-actions"><button aria-pressed={a?.decision==='approved'} onClick={()=>update(p.id,{decision:'approved',adjustmentType:'',comment:''})}>✓ Aprovar</button><button aria-pressed={a?.decision==='changes'} onClick={()=>update(p.id,{decision:'changes'})}>Pedir ajuste</button></div>}
       {a?.decision==='changes'&&<div className="external-form"><label>Tipo de ajuste<select disabled={locked} value={a.adjustmentType} onChange={e=>update(p.id,{adjustmentType:e.target.value})}><option value="">Selecione</option><option value="text">Texto</option><option value="art">Arte</option><option value="both">Texto e arte</option></select></label><label>Descreva a correção<textarea disabled={locked} maxLength={2000} value={a.comment} onChange={e=>update(p.id,{comment:e.target.value})}/></label></div>}</div>
     </article>})}</div>}
     <form className="production-bottom external-form" onSubmit={send}><strong>{answered} de {posts.length} publicações respondidas</strong><progress max={posts.length||1} value={answered}/>{locked?<p>Respostas enviadas. Obrigado!</p>:<><button type="button" onClick={()=>setAnswers(prev=>({...prev,...Object.fromEntries(posts.filter(p=>!prev[p.id]).map(p=>[p.id,{id:p.id,decision:'approved' as const,adjustmentType:'',comment:''}]))}))}>Aprovar os pendentes</button><label>Seu nome<input required minLength={2} maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></label>{error&&<p role="alert">{error}</p>}<button className="external-submit" disabled={working||answered!==posts.length||name.trim().length<2}>{working?'Enviando…':'Enviar respostas'}</button></>}</form>
