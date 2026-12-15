@@ -5,6 +5,8 @@
 COLS.push('calendars');S.calendars=[];
 IC.calendarios='<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M7.5 14h3M13.5 14h3M7.5 17.2h3"/>';
 {const i=VIEWS.findIndex(v=>v[0]==='producao');VIEWS.splice(i>=0?i+1:2,0,['calendarios','Calendários','Calendário'])}
+VIEWS.push(['atendimento','Atendimento','Atendimento'],['editorial','Calendário editorial','Editorial']);
+IC.atendimento=IC.calendarios;IC.editorial=IC.calendarios;
 const CAL_ST=['producao','pendente','copy','revisao_interna','com_cliente','ajustes_cliente','pronto_programar','artes','validacao','entregue'];
 const CAL_COL={ajustes_cliente:'Ajustes do cliente',pronto_programar:'Pronto para programar',com_cliente:'Com o cliente',revisao_interna:'Revisão interna',producao:'Em produção',pendente:'Pendentes / não iniciados',copy:'Pré-calendário / copy',artes:'Desenvolvimento das artes',validacao:'Aguardando validação',entregue:'Entregues'};
 const CAL_L={ajustes_cliente:'Ajustes do cliente',pronto_programar:'Pronto para programar',com_cliente:'Com o cliente',revisao_interna:'Revisão interna',producao:'Em produção',pendente:'Pendente',copy:'Pré-calendário (copy)',artes:'Desenvolvimento das artes',validacao:'Aguardando validação',entregue:'Entregue'};
@@ -65,7 +67,7 @@ const calNm=id=>id&&byId('members',id)?byId('members',id).name:'A definir';
 const calFn=id=>id&&byId('members',id)?first(id):'a definir';
 const calPeople=c=>[...new Set([c.copyId,c.artId,c.videoEditorId].filter(Boolean))];
 const calSame=c=>!!c.copyId&&c.copyId===c.artId;
-const calLate=c=>c.stage!=='entregue'&&!!c.due&&c.due<today();
+const calLate=c=>c.stage!=='entregue'&&c.programming?.status!=='subiu_mlabs'&&!!c.due&&c.due<today();
 const calCanVal=()=>isAdmin()||canApprove();
 function calCanEdit(c){if(isAdmin()||canApprove())return true;const mm=myMember();return !!mm&&calPeople(c).includes(mm.id)}
 const calDT=iso=>{const d=parseD(iso);return d?pad(d.getDate())+'/'+pad(d.getMonth()+1)+'/'+d.getFullYear()+(String(iso).length>10?' · '+pad(d.getHours())+':'+pad(d.getMinutes()):''):'—'};
@@ -97,7 +99,7 @@ function calCard(c){const late=calLate(c);let who,ft;
  else if(late){const n=-daysTo(c.due);ft=`<span class="late">Atrasado ${n} dia${n>1?'s':''} · prazo ${fD(c.due)}</span>`}
  else ft=`<span>${c.due?'Prazo '+fD(c.due):'Sem prazo'}</span>`;
  const adj=c.stage==='artes'&&c.rounds?`<span class="adj">${c.rounds>1?c.rounds+' ajustes':'Em ajuste'}</span>`:'';
- return `<button class="cal-card ${late?'late':''}" data-act="cal-open" data-id="${esc(c.id)}"><span class="cal-ct">${clientLogo(c.clientId,26)}<b>${esc(cName(c.clientId))}</b></span><span class="cal-who">${who}</span><span class="cal-ft"><span>${esc(calMonthL(c.month))}</span>${ft}${adj}</span>${typeof cfCardBadge==='function'?cfCardBadge(c):''}</button>`}
+ return `<button class="cal-card ${late?'late':''}" data-act="cal-open" data-id="${esc(c.id)}"><span class="cal-ct">${clientLogo(c.clientId,26)}<b>${esc(cName(c.clientId))}</b></span><span class="cal-who">${who}</span><span class="cal-ft"><span>${esc(calMonthL(c.month))}</span>${ft}${adj}${c.programming?.status==='subiu_mlabs'?`<span class="pill p-ok">No mLabs · ${esc(calDT(c.programming.confirmedAt))}</span>`:''}</span>${typeof cfCardBadge==='function'?cfCardBadge(c):''}</button>`}
 
 function vCalendarios(){const mm=myMember();if(!calSeeAll())ui.calWho='all';
  if(!ui.calInit&&mode!=='wait'){ui.calInit=true;if(mm&&!isAdmin()&&S.calendars.some(c=>c.month===ui.calMonth&&calPeople(c).includes(mm.id)))ui.calWho=mm.id}
@@ -189,16 +191,37 @@ function pgDetail(id){
  const rows=[...p.posts].sort((a,b)=>String(a.date+a.time).localeCompare(String(b.date+b.time)));
  openModal(`<div class="mh"><div><h2>${esc(cName(c.clientId))} · Programação</h2><p>${esc(calMonthL(c.month))}</p></div><button class="x" data-act="close" aria-label="Fechar">×</button></div><div class="mb"><p>${checked.size}/${rows.length} publicações marcadas · ${esc(PG_ST.find(x=>x[0]===p.status)?.[1]||p.status)}</p><progress max="${rows.length}" value="${checked.size}"></progress>${rows.map(post=>`<section class="sec"><label class="row"><input type="checkbox" data-act="cal-pg-toggle" data-id="${esc(id)}" data-v="${esc(post.id)}" ${checked.has(post.id)?'checked':''} ${done?'disabled':''}><b>${esc(post.head||post.format||'Publicação')} · ${esc(post.date)} às ${esc(post.time||'')}</b></label><p style="white-space:pre-wrap">${esc(post.caption||'')}</p><p>${esc(post.cta||'')} ${esc(post.hashtags||'')}</p><div class="row">${(post.files||[]).map(f=>`<button class="btn" data-act="file-dl" data-asset="${esc(f.assetId)}" data-name="${esc(f.name)}">Baixar ${esc(f.name)}</button>`).join('')}</div></section>`).join('')}${done?`<div class="note"><p>Subiu no mLabs em ${esc(p.confirmedAt||'')} · ${esc(mName(p.confirmedByMemberId)||p.confirmedBy||'')}</p><p>${esc(p.observation||'')}</p></div>`:''}</div><div class="mf">${done&&isLeader()? `<button class="btn" data-act="cal-pg-reopen" data-id="${esc(id)}">Reabrir</button>`:''}${!done?`<button class="btn primary" data-act="cal-pg-confirm" data-id="${esc(id)}" ${checked.size===rows.length?'':'disabled'}>Avisar que subiu no mLabs</button>`:''}<button class="btn" data-act="close">Fechar</button></div>`)
 }
+
+function pgRecipients(c){
+ const cl=byId('clients',c.clientId)||{},active=S.members.filter(m=>!m.disabled);
+ const relationship=active.find(m=>m.id===cl.relId)||active.find(m=>String(m.area).toLowerCase()==='relacionamento')||active.find(m=>m.id===cl.ownerId);
+ const ids=new Set([...active.filter(m=>m.admin||m.leader===true).map(m=>m.id),c.artId,c.videoEditorId,relationship?.id].filter(Boolean));
+ return active.filter(m=>ids.has(m.id))
+}
+function pgNotice(c){
+ const p=c.programming;if(p?.status!=='subiu_mlabs')return '';
+ return `<div class="note"><div><b>Subiu no mLabs</b><p>${esc(calDT(p.confirmedAt))} · ${esc(calNm(p.confirmedByMemberId))} · ${p.posts.length} publicações</p>${p.observation?`<p>${esc(p.observation)}</p>`:''}<small>${p.noticeId?'Aviso registrado no chat Geral.':''}</small></div></div>`
+}
+function vEditorialTerzo(){
+ const month=ui.editorialMonth||thisMonth(),client=ui.editorialClient||'all';
+ const eligible=S.calendars.filter(c=>c.productionVersion===2&&(c.copySubmittedAt||c.programming)&& (calVisible(c)||pgAllowed()));
+ const clients=[...new Set(eligible.map(c=>c.clientId))].sort((a,b)=>cName(a).localeCompare(cName(b),'pt'));
+ const posts=eligible.filter(c=>c.month===month&&(client==='all'||c.clientId===client)).flatMap(c=>(c.posts||[]).filter(p=>p.date).map(p=>({...p,calendar:c})));
+ const g=postMonthGrid(month,posts);
+ return `<div class="head"><div><h1>Calendário editorial</h1><p>Publicações com copy concluída e acompanhamento da programação.</p></div></div><div class="cal-bar"><div class="row"><label>Mês <input type="month" id="editorial-month" value="${esc(month)}"></label><label>Cliente <select id="editorial-client"><option value="all">Todos</option>${clients.map(id=>`<option value="${esc(id)}" ${client===id?'selected':''}>${esc(cName(id))}</option>`).join('')}</select></label></div></div><div class="post-calendar-wrap"><div class="post-calendar">${['SEG','TER','QUA','QUI','SEX','SÁB','DOM'].map(d=>`<div class="post-week-label">${d}</div>`).join('')}${Array.from({length:g.offset},()=>'<div></div>').join('')}${g.days.map(d=>`<div class="post-cell"><b>${d.num}</b>${d.posts.map(p=>`<button class="post-event" style="width:100%;text-align:left" data-act="cal-open" data-id="${esc(p.calendar.id)}"><span class="post-event-title">${esc(cName(p.calendar.clientId))} · ${esc(p.head||p.format||'Publicação')}</span><span class="post-event-meta">${esc(p.time||'')} · ${esc(p.format||'')} · ${esc(p.calendar.programming?.status==='subiu_mlabs'?'No mLabs':PG_ST.find(x=>x[0]===p.calendar.programming?.status)?.[1]||CAL_L[p.calendar.stage]||p.calendar.stage)}</span></button>`).join('')}</div>`).join('')}</div></div>`
+}
+document.addEventListener('change',e=>{if(e.target.id==='editorial-month'){ui.editorialMonth=e.target.value||thisMonth();refresh()}if(e.target.id==='editorial-client'){ui.editorialClient=e.target.value;refresh()}});
+
 function pgConfirm(id){
  const c=byId('calendars',id),p=c?.programming;if(!p||!pgAllowed())return;
- const dates=p.posts.map(x=>x.date).sort();
- openModal(`<div class="mh"><h2>Confirmar programação no mLabs</h2><button class="x" data-act="close">×</button></div><div class="mb"><p>${esc(cName(c.clientId))} · ${p.posts.length} publicações · ${esc(dates[0])} a ${esc(dates.at(-1))}</p><label class="fld"><span>Observação (opcional)</span><textarea id="pg-observation"></textarea></label><p>Confirme somente após programar todas as publicações manualmente.</p></div><div class="mf"><button class="btn" data-act="cal-pg-open" data-id="${esc(id)}">Cancelar</button><button class="btn primary" data-act="cal-pg-send" data-id="${esc(id)}">Confirmar programação</button></div>`)
+ const dates=p.posts.map(x=>x.date).sort();const recipients=pgRecipients(c);
+ openModal(`<div class="mh"><h2>Confirmar programação no mLabs</h2><button class="x" data-act="close">×</button></div><div class="mb"><p>${esc(cName(c.clientId))} · ${p.posts.length} publicações · ${esc(dates[0])} a ${esc(dates.at(-1))}</p><label class="fld"><span>Observação (opcional)</span><textarea id="pg-observation"></textarea></label><p>Confirme somente após programar todas as publicações manualmente.</p><h3>Quem será avisado no Geral</h3><p>${recipients.map(m=>esc(m.name)).join(', ')||'Nenhum integrante identificado'}</p></div><div class="mf"><button class="btn" data-act="cal-pg-open" data-id="${esc(id)}">Cancelar</button><button class="btn primary" data-act="cal-pg-send" data-id="${esc(id)}">Confirmar programação</button></div>`)
 }
 
 function calProductionDetail(id){const draw=()=>{const c=byId('calendars',id);if(!c){closeModal();return}if(!calVisible(c)){toast('Este calendário é de outro integrante.');return}
  const tasks=S.todos.filter(t=>t.calendarId===id&&['art','video'].includes(t.calendarPiece));
  const group=(kind,label,owner)=>`<div class="sec"><h3>${label} · ${esc(calNm(owner))}</h3><div class="list">${tasks.filter(t=>t.calendarPiece===kind).sort((a,b)=>a.pieceNumber-b.pieceNumber).map(t=>`<div class="item"><span><b>${esc(t.title)}</b><small> · ${esc(tkS(t))} · ${fD(t.due)}</small></span><button class="btn" data-act="task-open" data-id="${esc(t.id)}">Abrir tarefa</button></div>`).join('')||'Nenhuma tarefa encontrada.'}</div></div>`;
- openModal(`<div class="mh"><div><h2>${esc(cName(c.clientId))}</h2><p>${esc(calMonthL(c.month))}</p></div><button class="x" data-act="close" aria-label="Fechar">×</button></div><div class="mb"><div class="tk-info"><div><span>Etapa</span><b>${esc(c.stage==='copy'?'Copy':CAL_L[c.stage]||c.stage)}</b></div><div><span>Prazo de entrega</span><b>${fD(c.due)}</b></div><div><span>Peças</span><b>${tasks.length}/${c.artCount+c.videoCount}</b></div></div>${c.stage==='copy'&&(isAdmin()||myMember()?.id===c.copyId)?`<button class="btn primary" data-act="cal-copy-open" data-id="${esc(c.copyTaskId)}">Preencher copy</button>`:''}${c.stage==='revisao_interna'?`<div class="sec"><h3>Revisão interna</h3><p>Copy concluída. Aguardando revisão da liderança.</p>${isLeader()?`<div class="row"><button class="btn" data-act="cal-review-preview" data-id="${esc(id)}">Ver como o cliente</button><button class="btn danger" data-act="cal-review-changes" data-id="${esc(id)}">Pedir correção na copy</button><button class="btn primary" data-act="cal-review-release" data-id="${esc(id)}">Revisado · gerar link</button></div>`:''}</div>`:''}${c.stage==='com_cliente'?'<p>Calendário liberado para o cliente.</p>':''}${c.stage==='copy'&&c.copyReviewReason?`<div class="note"><b>Correção solicitada:</b><p>${esc(c.copyReviewReason)}</p></div>`:''}${group('art','Artes',c.artId)}${group('video','Vídeos',c.videoEditorId)}</div><div class="mf"><button class="btn" data-act="close">Fechar</button></div>`,{rerender:draw})
+ openModal(`<div class="mh"><div><h2>${esc(cName(c.clientId))}</h2><p>${esc(calMonthL(c.month))}</p></div><button class="x" data-act="close" aria-label="Fechar">×</button></div><div class="mb"><div class="tk-info"><div><span>Etapa</span><b>${esc(c.stage==='copy'?'Copy':CAL_L[c.stage]||c.stage)}</b></div><div><span>Prazo de entrega</span><b>${fD(c.due)}</b></div><div><span>Peças</span><b>${tasks.length}/${c.artCount+c.videoCount}</b></div></div>${c.stage==='copy'&&(isAdmin()||myMember()?.id===c.copyId)?`<button class="btn primary" data-act="cal-copy-open" data-id="${esc(c.copyTaskId)}">Preencher copy</button>`:''}${c.stage==='revisao_interna'?`<div class="sec"><h3>Revisão interna</h3><p>Copy concluída. Aguardando revisão da liderança.</p>${isLeader()?`<div class="row"><button class="btn" data-act="cal-review-preview" data-id="${esc(id)}">Ver como o cliente</button><button class="btn danger" data-act="cal-review-changes" data-id="${esc(id)}">Pedir correção na copy</button><button class="btn primary" data-act="cal-review-release" data-id="${esc(id)}">Revisado · gerar link</button></div>`:''}</div>`:''}${c.stage==='com_cliente'?'<p>Calendário liberado para o cliente.</p>':''}${c.stage==='copy'&&c.copyReviewReason?`<div class="note"><b>Correção solicitada:</b><p>${esc(c.copyReviewReason)}</p></div>`:''}${pgNotice(c)}${c.programming&&pgAllowed()?`<button class="btn" data-act="cal-pg-open" data-id="${esc(id)}">Abrir programação</button>`:''}${group('art','Artes',c.artId)}${group('video','Vídeos',c.videoEditorId)}</div><div class="mf"><button class="btn" data-act="close">Fechar</button></div>`,{rerender:draw})
  };draw()}
 
 function calDetail(id){const c0=byId('calendars',id);if(c0?.productionVersion===2){calProductionDetail(id);return}if(c0&&!calVisible(c0)){toast('Este calendário é de outro designer.');return}const draw=()=>{const c=byId('calendars',id);if(!c){closeModal();return}
@@ -357,7 +380,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
  case'cal-review-changes':calReviewChanges(id);break;
  case'cal-review-return':{const reason=$('#cal-review-reason')?.value?.trim()||'';if(reason.length<3){toast('Informe a correção necessária.');break}b.disabled=true;await put('calendars',id,{reviewAction:'changes',reason});toast('Copy devolvida ao designer.');calDetail(id);break}
  case'cal-review-release':b.disabled=true;try{await calReviewRelease(id)}finally{b.disabled=false}break;
- case'cal-pg-board':openModal('<div class="mh"><h2>Atendimento › Programação</h2><button class="x" data-act="close">×</button></div><div class="mb">'+vProgramacao()+'</div>');break;
+ case'cal-pg-board':if(pgAllowed()){closeModal();ui.view='atendimento';refresh()}break;
  case'cal-pg-open':pgDetail(id);break;
  case'cal-pg-toggle':{const checked=b.checked;b.disabled=true;try{await put('calendars',id,{programmingAction:'toggle',postId:v,checked})}finally{b.disabled=false;pgDetail(id)}break}
  case'cal-pg-confirm':pgConfirm(id);break;
