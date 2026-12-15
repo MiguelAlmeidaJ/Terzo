@@ -49,7 +49,7 @@ function ProductionReview({data,token,onDone}:{data:Approval;token:string;onDone
   const preserved=new Set((data.snapshot.responses||[]).filter(r=>r.decision==='approved').map(r=>r.id));
   const complete=(p:ProductionPost)=>{const a=answers[p.id];return !!a&&(a.decision==='approved'||(!!a.adjustmentType&&a.comment.trim().length>=3))};
   const answered=posts.filter(complete).length;
-  const update=(id:string,patch:Partial<PostAnswer>)=>{if(preserved.has(id))return;setAnswers(prev=>({...prev,[id]:{id,decision:'changes',adjustmentType:'',comment:'',...prev[id],...patch}}));};
+  const update=(id:string,patch:Partial<PostAnswer>)=>{if(preserved.has(id))return;setAnswers(prev=>{const current:PostAnswer=prev[id]??{id,decision:'changes',adjustmentType:'',comment:''};return {...prev,[id]:{...current,...patch,id}};});};
   const files=(p:ProductionPost)=>(p.assetIds||[]).flatMap(id=>data.snapshot.files.filter(f=>f.assetId===id));
   const url=(f:Attachment)=>'/api/public-approvals/'+encodeURIComponent(token)+'/file/'+encodeURIComponent(f.assetId||'');
   const media=(f:Attachment|undefined,thumb=false)=>!f?<div className="production-placeholder">Sem prévia</div>:f.mime?.startsWith('image/')&&f.mime!=='image/svg+xml'?<img src={url(f)} alt={f.name} loading="lazy"/>:f.mime?.startsWith('video/')?<video src={url(f)} controls={!thumb} preload="metadata" playsInline/>:<a href={url(f)} target="_blank" rel="noreferrer">{f.name} ↗</a>;
