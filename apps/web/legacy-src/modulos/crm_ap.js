@@ -250,6 +250,7 @@ function renderNav(){const mm=mode==='wait'?null:myMember();const adm=mode!=='wa
  const badge=k=>{if(mode==='wait')return 0;
   if(k==='meudia')return mm?openTasks(t=>t.assigneeId===mm.id).filter(t=>taskState(t)!=='ok').length+S.follows.filter(f=>f.status!=='Feito'&&fuOwns(f,mm.id)&&fuState(f)==='late').length:0;
   if(k==='calendarios')return calBadge(mm);
+  if(k==='atendimento')return S.calendars.filter(c=>c.programming&&c.programming.status!=='subiu_mlabs').length;
   if(k==='tarefas')return tkBadge(mm);
   if(k==='aprovacoes')return (canApprove()&&mm?apQueue().length:mm?apAdj().filter(c=>(c.memberId||apBy(c))===mm.id).length:0)+(cfDecider()?cfPending().filter(c=>cfLast(c).by!==mm?.id).length:mm?cfAdjusting().filter(cfMineCal).length:0);
   if(k==='producao')return S.todos.filter(t=>tkOpen(t)&&taskState(t)==='late'&&(adm||t.assigneeId===mm?.id)).length;
@@ -265,7 +266,7 @@ function renderNav(){const mm=mode==='wait'?null:myMember();const adm=mode!=='wa
 function refresh(){if(mode==='wait')return;applyMine();if(VIEW_ALIAS[ui.view])ui.view=aliasView(ui.view);if(!viewOk(ui.view)){ui.view='meudia';modalCtx=null;$('#mwrap').hidden=true}renderNav();
  const a=document.activeElement,id=a&&a.id&&$('#main').contains(a)?a.id:null,ss=id?a.selectionStart:null;
  resolveNames();autoLink();applyMine();
- $('#main').innerHTML=linkBanner()+({meudia:vMeuDia,painel:vPainel,producao:vProducao,clientes:vClientes,comercial:vComercial,estrategia:vEstrategia,planejamento:vPlanejamento,agenda:vAgenda,criativos:vCriativos,aprovacoes:vAprovacoes,calendarios:vCalendarios,tarefas:vTarefasOps,academy:vAcademy,chat:vChat,equipe:vEquipe}[ui.view]||vPainel)();
+ $('#main').innerHTML=linkBanner()+({meudia:vMeuDia,painel:vPainel,producao:vProducao,clientes:vClientes,comercial:vComercial,estrategia:vEstrategia,planejamento:vPlanejamento,agenda:vAgenda,criativos:vCriativos,aprovacoes:vAprovacoes,calendarios:vCalendarios,tarefas:vTarefasOps,academy:vAcademy,chat:vChat,atendimento:vProgramacao,validacaocliente:vValidacaoCliente,equipe:vEquipe}[ui.view]||vMeuDia)();
  try{todayPeople()}catch(e){}
  try{calAfter()}catch(e){}
  try{opsAfter()}catch(e){}
