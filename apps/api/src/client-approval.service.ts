@@ -72,7 +72,13 @@ export class ClientApprovalService {
     if (!target) throw new NotFoundException('target_not_found');
     const data = target.data as Record<string, unknown>;
     const clientId = safeText(data.clientId, 200);
-    if (!ID_PATTERN.test(clientId) || !this.access.can(user, collection + '/' + targetId, 'read') || !this.allowed(user, data)) {
+    let permitted = this.allowed(user, data);
+    if (!permitted && kind === 'calendar' && data.productionVersion === 2 && user.memberId) {
+      const member = await this.prisma.document.findUnique({where:{collection_id:{collection:'members',id:user.memberId}}});
+      const actor = member?.data as Record<string,unknown> | undefined;
+      permitted = !!actor && !actor.disabled && actor.accountId === user.id && (actor.leader === true || actor.admin === true);
+    }
+    if (!ID_PATTERN.test(clientId) || !this.access.can(user, collection + '/' + targetId, 'read') || !permitted) {
       throw new ForbiddenException('permission_denied');
     }
     const client = await this.prisma.document.findUnique({
@@ -179,6 +185,13 @@ export class ClientApprovalService {
     });
     if (kind === 'calendar' && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
       throw new BadRequestException('invalid_calendar_month');
+    if (data.productionVersion === 2) {
+      const verified = new Set(files.map(f=>f.assetId));
+      if (!posts?.length || posts.length !== (data.posts as unknown[]).length || posts.some(p=>{
+        const ids = (p as PostItem & {assetIds?:string[]}).assetIds || [];
+        return !ids.length || ids.some(id=>!verified.has(id)) || !p.caption;
+      })) throw new BadRequestException('calendar_has_invalid_or_missing_assets');
+    }
     if (!files.length && !posts?.length) throw new BadRequestException('empty_approval');
     if (kind === 'calendar' && !files.length && !posts?.some((post) => post.title || post.caption))
       throw new BadRequestException('calendar_needs_content');
