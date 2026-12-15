@@ -129,8 +129,8 @@ async function sysPost(text,link){try{if(mode!=='db'||!me.id||ui.viewAs)return;c
 function tcIncoming(m){const mm=tcMe();if(!mm||m.by===mm.id||!tcCanSee(m.ch)||!tcValid({...m}))return;if(TC.seen.has(m.id))return;TC.seen.add(m.id);
  const open=tcOpenCh()===m.ch&&!document.hidden;const who=first(m.by);
  const finish=()=>{const b=tcBody(m);const men=tcMentionsMe(b);const urg=m.lvl==='urgente';const txt=String(b.sys?String(b.text||'').replace(/\*\*/g,''):b.text||(b.files?.length?'📎 '+b.files[0].name:'')).slice(0,120);
-  if(!open){if(urg)tcAlert(m,who,txt);else if(!m.sys)toast((men?'Você foi mencionado(a) · ':'')+who+': '+txt)}
-  if((document.hidden||!open)&&!m.sys&&typeof Notification!=='undefined'&&Notification.permission==='granted'){try{const n=new Notification(urg?'Mensagem urgente — Terceiro Andar':men?'Você foi mencionado(a) — Terceiro Andar':'Nova mensagem — Terceiro Andar',{body:(tcIsDm(m.ch)?'':tcChName(m.ch)+' · ')+who+': "'+txt+'"',tag:m.id});n.onclick=()=>{window.focus();tcGo(m.ch,m.id)}}catch(e){}}};
+  if(!open){if(urg)tcAlert(m,who,txt);else if(!m.sys||men)toast((men?'Você foi mencionado(a) · ':'')+who+': '+txt)}
+  if((document.hidden||!open)&&(!m.sys||men)&&typeof Notification!=='undefined'&&Notification.permission==='granted'){try{const n=new Notification(urg?'Mensagem urgente — Terceiro Andar':men?'Você foi mencionado(a) — Terceiro Andar':'Nova mensagem — Terceiro Andar',{body:(tcIsDm(m.ch)?'':tcChName(m.ch)+' · ')+who+': "'+txt+'"',tag:m.id});n.onclick=()=>{window.focus();tcGo(m.ch,m.id)}}catch(e){}}};
  if(m.enc)tcDecryptMsg(m).then(finish);else finish()}
 function tcAlert(m,who,txt){let a=document.getElementById('tc-alert');if(!a){a=document.createElement('div');a.id='tc-alert';a.setAttribute('role','alert');document.body.appendChild(a)}
  a.dataset.ch=m.ch;a.dataset.id=m.id;a.innerHTML=`<span class="tc-lv urgente">Urgente</span><span><b>${esc(who)}</b> · ${esc(tcIsDm(m.ch)?'conversa individual':tcChName(m.ch))}<br>${esc(txt)}</span><button class="btn sm primary" data-act="tc-go" data-v="${esc(m.ch)}" data-id="${esc(m.id)}">Abrir</button><button class="x" data-act="tc-alert-x" aria-label="Fechar aviso">×</button>`}
