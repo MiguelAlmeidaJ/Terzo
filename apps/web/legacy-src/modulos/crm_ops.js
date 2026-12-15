@@ -13,7 +13,7 @@ const seeAllCarteiras=()=>isLeader()||myMember()?.area==='Comercial'||!myMember(
  const set=(k,l,s)=>{const v=VIEWS.find(x=>x[0]===k);if(v){v[1]=l;v[2]=s}};
  set('clientes','Carteira de Clientes','Carteira');set('agenda','Compromissos','Agenda');
  if(!VIEWS.some(v=>v[0]==='tarefas'))VIEWS.push(['tarefas','Tarefas','Tarefas']);
- const ORD=['meudia','painel','tarefas','calendarios','clientes','agenda','criativos','aprovacoes','producao','equipe'];
+ const ORD=['meudia','atendimento','painel','tarefas','calendarios','clientes','agenda','criativos','aprovacoes','producao','equipe'];
  VIEWS.sort((a,b)=>(ORD.indexOf(a[0])+1||99)-(ORD.indexOf(b[0])+1||99));
  delete VIEW_ALIAS.tarefas;VIEW_ALIAS.estrategia=['clientes','cTab','carteira'];VIEW_ALIAS.comercial=['painel','',''];VIEW_ALIAS.producao=['tarefas','',''];VIEW_ALIAS.projetos=['tarefas','',''];VIEW_ALIAS.processos=['tarefas','',''];}
 IC.clientes='<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3 12.5h18M10.5 12.5v1.6h3v-1.6"/>';
