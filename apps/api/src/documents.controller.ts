@@ -36,6 +36,8 @@ export class DocumentsController {
       if (task?.calendarCopy === true) return this.updateCalendarCopy(user, body.id, body.data);
       if (body.data.calendarPiece || body.data.calendarCopy) throw new ForbiddenException('calendar_piece_is_server_managed');
     }
+    if (body.coll === 'calendars' && body.data.programmingAction)
+      return this.updateCalendarProgramming(user, body.id, body.data);
     if (body.coll === 'calendars' && body.data.reviewAction === 'changes')
       return this.returnCalendarCopy(user, body.id, body.data);
     if (body.coll === 'calendars') {
@@ -309,6 +311,45 @@ export class DocumentsController {
     this.events.broadcast('todos',result.taskId,result.task);
     this.events.broadcast('calendars',id,result.calendar);
     return {ok:true,data:result.calendar};
+  }
+
+
+  private async updateCalendarProgramming(user: any, id: string, input: Record<string, any>) {
+    const stamp = new Date().toISOString();
+    const result = await this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
+      const member = user.memberId ? await tx.document.findUnique({where:{collection_id:{collection:'members',id:user.memberId}}}) : null;
+      const actor = member?.data as Record<string,any> | undefined;
+      const linked = !!actor && !actor.disabled && actor.accountId===user.id;
+      const leader = this.access.level(user)>=3 || (linked && (actor!.leader===true || actor!.admin===true));
+      const attendance = linked && ['relacionamento','atendimento'].includes(String(actor!.area||'').trim().toLowerCase());
+      if (!leader && !attendance) throw new ForbiddenException('only_attendance_can_program_calendar');
+      const row = await tx.document.findUnique({where:{collection_id:{collection:'calendars',id}}});
+      const c = row?.data as Record<string,any> | undefined;
+      const p = c?.programming;
+      if (c?.productionVersion!==2 || !p || !Array.isArray(p.posts) || !p.posts.length) throw new BadRequestException('calendar_not_ready_to_program');
+      const ids = new Set<string>(p.posts.map((post:any)=>String(post.id)));
+      const checked = new Set<string>((p.checkedPostIds||[]).filter((postId:string)=>ids.has(postId)));
+      const action = input.programmingAction;
+      let programming: Record<string,any> = {...p};
+      if (action==='toggle') {
+        if (!['pronto_programar','subindo_mlabs'].includes(p.status) || !ids.has(input.postId) || typeof input.checked!=='boolean') throw new BadRequestException('invalid_programming_check');
+        if (input.checked) checked.add(input.postId); else checked.delete(input.postId);
+        programming = {...p,checkedPostIds:[...checked],status:checked.size?'subindo_mlabs':'pronto_programar',updatedAt:stamp,updatedBy:user.id};
+      } else if (action==='confirm') {
+        if (p.status!=='subindo_mlabs' || checked.size!==ids.size || input.confirm!==true) throw new BadRequestException('programming_requires_all_posts');
+        programming = {...p,status:'subiu_mlabs',confirmedAt:stamp,confirmedBy:user.id,confirmedByMemberId:user.memberId||'',observation:String(input.observation||'').slice(0,2000)};
+      } else if (action==='reopen') {
+        if (!leader || p.status!=='subiu_mlabs') throw new ForbiddenException('only_leadership_can_reopen_programming');
+        const {confirmedAt,confirmedBy,confirmedByMemberId,observation,...rest}=p;
+        programming = {...rest,status:'subindo_mlabs',reopenedAt:stamp,reopenedBy:user.id};
+      } else throw new BadRequestException('invalid_programming_action');
+      const calendar = {...c,programming,history:[...(c.history||[]),{k:'programacao',action,at:stamp,by:user.id,to:programming.status}].slice(-200)};
+      await tx.document.update({where:{collection_id:{collection:'calendars',id}},data:{data:calendar as Prisma.InputJsonValue,updatedAt:now(),updatedBy:user.id}});
+      return calendar;
+    });
+    this.events.broadcast('calendars',id,result);
+    return {ok:true,data:result};
   }
 
   @Post('db/delete')
