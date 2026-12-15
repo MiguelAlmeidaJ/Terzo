@@ -36,6 +36,8 @@ export class DocumentsController {
       if (task?.calendarCopy === true) return this.updateCalendarCopy(user, body.id, body.data);
       if (body.data.calendarPiece || body.data.calendarCopy) throw new ForbiddenException('calendar_piece_is_server_managed');
     }
+    if (body.coll === 'calendars' && body.data.reviewAction === 'changes')
+      return this.returnCalendarCopy(user, body.id, body.data);
     if (body.coll === 'calendars') {
       const current = await this.prisma.document.findUnique({ where: { collection_id: { collection: 'calendars', id: body.id } } });
       if ((current?.data as any)?.productionVersion === 2 || body.data.productionVersion === 2)
@@ -260,6 +262,34 @@ export class DocumentsController {
     this.events.broadcast('todos',id,result.updated);
     this.events.broadcast('calendars',result.calendarId,result.calendar);
     return {ok:true,data:result.updated};
+  }
+
+
+  private async returnCalendarCopy(user: any, id: string, input: Record<string, any>) {
+    const reason = String(input.reason || '').trim();
+    if (reason.length < 3 || reason.length > 10000) throw new BadRequestException('copy_review_requires_reason');
+    const stamp = new Date().toISOString();
+    const result = await this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
+      const member = user.memberId ? await tx.document.findUnique({where:{collection_id:{collection:'members',id:user.memberId}}}) : null;
+      const actor = member?.data as Record<string,any> | undefined;
+      if (this.access.level(user)<3 && (!actor || actor.disabled || actor.accountId!==user.id || !(actor.leader===true || actor.admin===true)))
+        throw new ForbiddenException('only_leadership_can_review_copy');
+      const row = await tx.document.findUnique({where:{collection_id:{collection:'calendars',id}}});
+      const c = row?.data as Record<string,any> | undefined;
+      if (c?.productionVersion!==2 || c.stage!=='revisao_interna' || !c.copyTaskId) throw new BadRequestException('copy_not_in_review');
+      const taskRow = await tx.document.findUnique({where:{collection_id:{collection:'todos',id:c.copyTaskId}}});
+      const t = taskRow?.data as Record<string,any> | undefined;
+      if (!t?.calendarCopy || t.calendarId!==id) throw new BadRequestException('invalid_copy_task');
+      const task = {...t,status:'Em ajustes',doneAt:'',comments:[...(t.comments||[]),{text:reason,at:stamp,by:user.id,kind:'Correção na copy'}],history:[...(t.history||[]),{s:'Em ajustes',at:stamp,by:user.id,note:reason}]};
+      const calendar = {...c,stage:'copy',copyReviewReason:reason,copyReviewedAt:stamp,copyReviewedBy:user.id,history:[...(c.history||[]),{k:'ajuste',to:'copy',at:stamp,by:user.id,note:reason}]};
+      await tx.document.update({where:{collection_id:{collection:'todos',id:c.copyTaskId}},data:{data:task as Prisma.InputJsonValue,updatedAt:now(),updatedBy:user.id}});
+      await tx.document.update({where:{collection_id:{collection:'calendars',id}},data:{data:calendar as Prisma.InputJsonValue,updatedAt:now(),updatedBy:user.id}});
+      return {calendar,task,taskId:String(c.copyTaskId)};
+    });
+    this.events.broadcast('todos',result.taskId,result.task);
+    this.events.broadcast('calendars',id,result.calendar);
+    return {ok:true,data:result.calendar};
   }
 
   @Post('db/delete')
