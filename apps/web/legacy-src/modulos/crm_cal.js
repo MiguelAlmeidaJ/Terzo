@@ -5,9 +5,9 @@
 COLS.push('calendars');S.calendars=[];
 IC.calendarios='<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M7.5 14h3M13.5 14h3M7.5 17.2h3"/>';
 {const i=VIEWS.findIndex(v=>v[0]==='producao');VIEWS.splice(i>=0?i+1:2,0,['calendarios','Calendários','Calendário'])}
-const CAL_ST=['producao','pendente','copy','artes','validacao','entregue'];
-const CAL_COL={producao:'Em produção',pendente:'Pendentes / não iniciados',copy:'Pré-calendário / copy',artes:'Desenvolvimento das artes',validacao:'Aguardando validação',entregue:'Entregues'};
-const CAL_L={producao:'Em produção',pendente:'Pendente',copy:'Pré-calendário (copy)',artes:'Desenvolvimento das artes',validacao:'Aguardando validação',entregue:'Entregue'};
+const CAL_ST=['producao','pendente','copy','revisao_interna','artes','validacao','entregue'];
+const CAL_COL={revisao_interna:'Revisão interna',producao:'Em produção',pendente:'Pendentes / não iniciados',copy:'Pré-calendário / copy',artes:'Desenvolvimento das artes',validacao:'Aguardando validação',entregue:'Entregues'};
+const CAL_L={revisao_interna:'Revisão interna',producao:'Em produção',pendente:'Pendente',copy:'Pré-calendário (copy)',artes:'Desenvolvimento das artes',validacao:'Aguardando validação',entregue:'Entregue'};
 const CAL_TEAM=['Design','Audiovisual','Copywriting','Social media'];
 ui.calMonth=thisMonth();ui.calWho='all';ui.calQ='';ui.calInit=false;ui.calAdj='';
 
@@ -141,10 +141,27 @@ function calNextBox(c){const can=calCanEdit(c),val=calCanVal();const deny='<p st
  else{txt=`Entregue ao cliente em <b>${calDT(c.doneAt)}</b>.`;btns=isAdmin()?B('cal-move','artes','Reabrir (voltar para artes)'):''}
  return `<div class="cal-next"><span class="lb">Próximo passo</span><p>${txt}</p>${can?`${c.stage!=='entregue'?note:''}<div class="row">${btns}${c.stage!=='entregue'?B('cal-obs','','Só registrar observação'):''}</div>${extra}`:deny}</div>`}
 
+async function calCopyOpen(taskId){
+ const t=byId('todos',taskId),c=t&&byId('calendars',t.calendarId);
+ if(!t?.calendarCopy||!c||c.stage!=='copy'||(!isAdmin()&&myMember()?.id!==t.assigneeId)){toast('Copy indisponível para edição.');return}
+ if(t.status==='Aberto')await put('todos',taskId,{...t,copyAction:'start'});
+ const latest=byId('calendars',c.id)||c;
+ const fields=[['format','Formato','text'],['date','Data','date'],['time','Horário','time'],['head','Head','text'],['subhead','Subhead','text'],['caption','Legenda','textarea'],['cta','CTA','text'],['hashtags','Hashtags','textarea'],['slides','Texto por slide (um por linha)','textarea']];
+ openModal(`<div class="mh"><div><h2>Copy do calendário</h2><p>${esc(cName(c.clientId))} · ${esc(calMonthL(c.month))} · Instagram</p></div><button class="x" data-act="close" aria-label="Fechar">×</button></div><div class="mb"><p>Legenda e data são obrigatórias para enviar à revisão.</p><div id="cal-copy-fields">${(latest.posts||[]).map((p,i)=>`<section class="sec" data-copy-post="${esc(p.id)}"><h3>${i+1}. ${esc(byId('todos',p.taskId)?.title||'Publicação')}</h3><div class="row">${(p.files||[]).map(file=>`<button class="btn" data-act="file-dl" data-asset="${esc(file.assetId)}" data-name="${esc(file.name)}">Abrir ${esc(file.name)}</button>`).join('')}</div>${fields.map(([key,label,type])=>`<label class="fld"><span>${label}</span>${type==='textarea'?`<textarea data-copy-key="${key}">${esc(p[key]||'')}</textarea>`:`<input type="${type}" data-copy-key="${key}" value="${esc(p[key]||'')}">`}</label>`).join('')}</section>`).join('')}</div></div><div class="mf"><button class="btn" data-act="cal-copy-draft" data-id="${esc(taskId)}">Salvar rascunho</button><button class="btn primary" data-act="cal-copy-submit" data-id="${esc(taskId)}">Concluir e enviar para revisão</button></div>`)
+}
+async function calCopySave(taskId,submit){
+ const t=byId('todos',taskId);if(!t)return;
+ const posts=[...document.querySelectorAll('#cal-copy-fields [data-copy-post]')].map(el=>({id:el.dataset.copyPost,...Object.fromEntries([...el.querySelectorAll('[data-copy-key]')].map(input=>[input.dataset.copyKey,input.value]))}));
+ if(submit&&posts.some(p=>!p.date||!p.caption.trim())){toast('Preencha a data e a legenda de todas as peças.');return}
+ await put('todos',taskId,{...t,copyAction:submit?'submit':'draft',copyPosts:posts});
+ toast(submit?'Copy enviada para revisão interna.':'Rascunho salvo.');
+ if(submit)calDetail(t.calendarId)
+}
+
 function calProductionDetail(id){const draw=()=>{const c=byId('calendars',id);if(!c){closeModal();return}if(!calVisible(c)){toast('Este calendário é de outro integrante.');return}
- const tasks=S.todos.filter(t=>t.calendarId===id);
+ const tasks=S.todos.filter(t=>t.calendarId===id&&['art','video'].includes(t.calendarPiece));
  const group=(kind,label,owner)=>`<div class="sec"><h3>${label} · ${esc(calNm(owner))}</h3><div class="list">${tasks.filter(t=>t.calendarPiece===kind).sort((a,b)=>a.pieceNumber-b.pieceNumber).map(t=>`<div class="item"><span><b>${esc(t.title)}</b><small> · ${esc(tkS(t))} · ${fD(t.due)}</small></span><button class="btn" data-act="task-open" data-id="${esc(t.id)}">Abrir tarefa</button></div>`).join('')||'Nenhuma tarefa encontrada.'}</div></div>`;
- openModal(`<div class="mh"><div><h2>${esc(cName(c.clientId))}</h2><p>${esc(calMonthL(c.month))}</p></div><button class="x" data-act="close" aria-label="Fechar">×</button></div><div class="mb"><div class="tk-info"><div><span>Etapa</span><b>${esc(CAL_L[c.stage]||c.stage)}</b></div><div><span>Prazo de entrega</span><b>${fD(c.due)}</b></div><div><span>Peças</span><b>${tasks.length}/${c.artCount+c.videoCount}</b></div></div>${group('art','Artes',c.artId)}${group('video','Vídeos',c.videoEditorId)}</div><div class="mf"><button class="btn" data-act="close">Fechar</button></div>`,{rerender:draw})
+ openModal(`<div class="mh"><div><h2>${esc(cName(c.clientId))}</h2><p>${esc(calMonthL(c.month))}</p></div><button class="x" data-act="close" aria-label="Fechar">×</button></div><div class="mb"><div class="tk-info"><div><span>Etapa</span><b>${esc(c.stage==='copy'?'Copy':CAL_L[c.stage]||c.stage)}</b></div><div><span>Prazo de entrega</span><b>${fD(c.due)}</b></div><div><span>Peças</span><b>${tasks.length}/${c.artCount+c.videoCount}</b></div></div>${c.stage==='copy'&&(isAdmin()||myMember()?.id===c.copyId)?`<button class="btn primary" data-act="cal-copy-open" data-id="${esc(c.copyTaskId)}">Preencher copy</button>`:''}${c.stage==='revisao_interna'?'<p>Copy concluída. Aguardando revisão interna.</p>':''}${group('art','Artes',c.artId)}${group('video','Vídeos',c.videoEditorId)}</div><div class="mf"><button class="btn" data-act="close">Fechar</button></div>`,{rerender:draw})
  };draw()}
 
 function calDetail(id){const c0=byId('calendars',id);if(c0?.productionVersion===2){calProductionDetail(id);return}if(c0&&!calVisible(c0)){toast('Este calendário é de outro designer.');return}const draw=()=>{const c=byId('calendars',id);if(!c){closeModal();return}
@@ -297,6 +314,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
  try{switch(a){
  case'cal-who':ui.calWho=v;refresh();break;
  case'cal-mine':{const mm=myMember();ui.calMonth=thisMonth();ui.calWho=mm?mm.id:'all';ui.calInit=true;go('calendarios');break}
+ case'cal-copy-open':b.disabled=true;try{await calCopyOpen(id)}finally{b.disabled=false}break;
+ case'cal-copy-draft':case'cal-copy-submit':b.disabled=true;try{await calCopySave(id,a==='cal-copy-submit')}finally{b.disabled=false}break;
  case'cal-open':ui.calAdj='';ui.calDetailTab='programacao';ui.psPicked=null;calDetail(id);break;
  case'cal-new':calForm(null);break;
  case'cal-edit':{const c=byId('calendars',id);if(c&&calCanEdit(c))calForm(c);break}
