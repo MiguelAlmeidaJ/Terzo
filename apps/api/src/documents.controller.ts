@@ -1,5 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Post, Query, Req, Res, ForbiddenException } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { createHash } from 'node:crypto';
 import { Prisma } from '@terzo/database';
 import { AccessService, segmentPattern } from './access.service';
 import { AuthService } from './auth.service';
@@ -332,24 +333,43 @@ export class DocumentsController {
       const checked = new Set<string>((p.checkedPostIds||[]).filter((postId:string)=>ids.has(postId)));
       const action = input.programmingAction;
       let programming: Record<string,any> = {...p};
+      let notice: {collection:string;id:string;data:Record<string,any>} | null = null;
       if (action==='toggle') {
         if (!['pronto_programar','subindo_mlabs'].includes(p.status) || !ids.has(input.postId) || typeof input.checked!=='boolean') throw new BadRequestException('invalid_programming_check');
         if (input.checked) checked.add(input.postId); else checked.delete(input.postId);
         programming = {...p,checkedPostIds:[...checked],status:checked.size?'subindo_mlabs':'pronto_programar',updatedAt:stamp,updatedBy:user.id};
       } else if (action==='confirm') {
         if (p.status!=='subindo_mlabs' || checked.size!==ids.size || input.confirm!==true) throw new BadRequestException('programming_requires_all_posts');
-        programming = {...p,status:'subiu_mlabs',confirmedAt:stamp,confirmedBy:user.id,confirmedByMemberId:user.memberId||'',observation:String(input.observation||'').slice(0,2000)};
+        const members = await tx.document.findMany({where:{collection:'members'}});
+        const active = members.map(m=>({id:m.id,...(m.data as Record<string,any>)})).filter(m=>!m.disabled);
+        const clientRow = await tx.document.findUnique({where:{collection_id:{collection:'clients',id:String(c.clientId)}}});
+        const client = (clientRow?.data||{}) as Record<string,any>;
+        const relationship = active.find(m=>m.id===client.relId) || active.find(m=>String(m.area).toLowerCase()==='relacionamento') || active.find(m=>m.id===client.ownerId);
+        const recipientIds = new Set([...active.filter(m=>m.admin||m.leader===true).map(m=>m.id),c.artId,c.videoEditorId,relationship?.id].filter(Boolean));
+        const recipients = active.filter(m=>recipientIds.has(m.id));
+        const men = recipients.map(m=>({id:m.id,t:'@'+String(m.name||m.id)}));
+        const dates = p.posts.map((post:any)=>String(post.date||'')).filter(Boolean).sort();
+        const observation = String(input.observation||'').trim().slice(0,2000);
+        const count = (Number(p.confirmationCount)||0)+1;
+        const msgId = 'mlabs_'+createHash('sha256').update(id+':'+count).digest('hex').slice(0,40);
+        const collection = 'cm/'+user.id+'/m';
+        const text = ['✅ '+String(client.name||'Cliente')+' · '+String(c.month)+' — Subiu no mLabs',String(p.posts.length)+' publicações · '+(dates[0]||'')+' a '+(dates[dates.length-1]||''),...(observation?['Observação: '+observation]:[]),men.map(m=>m.t).join(' ')].filter(Boolean).join('\n').slice(0,4000);
+        const message = {ch:'geral',at:stamp,by:user.memberId||'',lvl:'normal',sys:true,text,men,files:[],link:{act:'cal-open',id}};
+        await tx.document.create({data:{collection,id:msgId,data:message as Prisma.InputJsonValue,updatedAt:now(),updatedBy:user.id}});
+        notice = {collection,id:msgId,data:message};
+        programming = {...p,status:'subiu_mlabs',confirmedAt:stamp,confirmedBy:user.id,confirmedByMemberId:user.memberId||'',observation,confirmationCount:count,noticeId:msgId,noticeCollection:collection,recipientIds:recipients.map(m=>m.id)};
       } else if (action==='reopen') {
         if (!leader || p.status!=='subiu_mlabs') throw new ForbiddenException('only_leadership_can_reopen_programming');
-        const {confirmedAt,confirmedBy,confirmedByMemberId,observation,...rest}=p;
+        const {confirmedAt,confirmedBy,confirmedByMemberId,observation,noticeId,noticeCollection,recipientIds,...rest}=p;
         programming = {...rest,status:'subindo_mlabs',reopenedAt:stamp,reopenedBy:user.id};
       } else throw new BadRequestException('invalid_programming_action');
       const calendar = {...c,programming,history:[...(c.history||[]),{k:'programacao',action,at:stamp,by:user.id,to:programming.status}].slice(-200)};
       await tx.document.update({where:{collection_id:{collection:'calendars',id}},data:{data:calendar as Prisma.InputJsonValue,updatedAt:now(),updatedBy:user.id}});
-      return calendar;
+      return {calendar,notice};
     });
-    this.events.broadcast('calendars',id,result);
-    return {ok:true,data:result};
+    this.events.broadcast('calendars',id,result.calendar);
+    if(result.notice)this.events.broadcast(result.notice.collection,result.notice.id,result.notice.data);
+    return {ok:true,data:result.calendar};
   }
 
   @Post('db/delete')
