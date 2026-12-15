@@ -140,14 +140,15 @@ export class DocumentsController {
       // Serializar as aprovações do mesmo calendário antes de ler o conjunto de peças.
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${String(before.calendarId)}))`;
       const fresh = await tx.document.findUnique({ where: { collection_id: { collection: 'todos', id } } });
-      Object.assign(before, fresh?.data || {});
+      if (!fresh || !fresh.data) throw new BadRequestException('invalid_calendar_piece');
+      Object.assign(before, fresh.data);
       const from = String(before.status), to = String(input.status || from);
       const data: Record<string, any> = { ...before };
       if (to !== from) {
         const execute = assigned || leader;
         const valid = (execute && from === 'Aberto' && to === 'Em execução')
           || (execute && ['Em execução', 'Em ajustes'].includes(from) && to === 'Aguardando aprovação')
-          || (leader && !assigned && from === 'Aguardando aprovação' && ['Concluída', 'Em ajustes'].includes(to));
+          || (leader && !assigned && before.submittedBy !== user.id && from === 'Aguardando aprovação' && ['Concluída', 'Em ajustes'].includes(to));
         if (!valid) throw new ForbiddenException('invalid_calendar_piece_transition');
         data.status = to;
         if (to === 'Aguardando aprovação') {
@@ -168,6 +169,8 @@ export class DocumentsController {
           const reason = String(comment?.text || '').trim();
           if (reason.length < 3) throw new BadRequestException('calendar_piece_requires_adjustment_reason');
           data.rounds = (Number(before.rounds) || 0) + 1;
+          data.previousFiles = before.files || [];
+          data.files = [];
           data.comments = [...(Array.isArray(before.comments) ? before.comments : []), { text: reason.slice(0, 10000), by: user.id, at: stamp, kind: 'Ajustes solicitados' }];
         }
         data.history = [...(Array.isArray(before.history) ? before.history : []), { s: to, at: stamp, by: user.id }].slice(-200);
@@ -176,7 +179,7 @@ export class DocumentsController {
         const added = input.files.filter((file: any) => file && typeof file.assetId === 'string' && !known.has(file.assetId));
         for (const file of added) {
           const asset = await tx.asset.findUnique({ where: { id: file.assetId } });
-          if (!asset || asset.owner !== user.id) throw new ForbiddenException('invalid_calendar_piece_attachment');
+          if (!asset || asset.owner !== user.id || asset.clientId !== before.clientId) throw new ForbiddenException('invalid_calendar_piece_attachment');
           known.add(file.assetId);
         }
         data.files = [...(Array.isArray(before.files) ? before.files : []), ...added.map((file: any) => ({ assetId: file.assetId, name: String(file.name || '').slice(0, 500), type: String(file.type || '').slice(0, 200), at: stamp, by: user.id }))];
@@ -190,7 +193,7 @@ export class DocumentsController {
         const c = parent?.data as Record<string, any> | undefined;
         if (c?.productionVersion === 2 && ['producao','ajustes_cliente'].includes(c.stage) && Array.isArray(c.taskIds) && c.taskIds.length > 0) {
           const rows = await tx.document.findMany({ where: { collection: 'todos', id: { in: c.taskIds } } });
-          const pieces = rows.map(r => ({ id: r.id, ...(r.data as Record<string, any>) }));
+          const pieces = rows.map(r => ({ ...(r.data as Record<string, any>), id: r.id }) as Record<string, any>);
           if (pieces.length === c.taskIds.length && pieces.every(p => p.status === 'Concluída' && p.calendarId === calendarId)) {
             if (c.stage === 'ajustes_cliente') {
               const copyId = String(c.copyTaskId || '');
@@ -341,7 +344,7 @@ export class DocumentsController {
       } else if (action==='confirm') {
         if (p.status!=='subindo_mlabs' || checked.size!==ids.size || input.confirm!==true) throw new BadRequestException('programming_requires_all_posts');
         const members = await tx.document.findMany({where:{collection:'members'}});
-        const active = members.map(m=>({id:m.id,...(m.data as Record<string,any>)})).filter(m=>!m.disabled);
+        const active = members.map(m=>({...(m.data as Record<string,any>),id:m.id}) as Record<string,any>).filter(m=>!m.disabled);
         const clientRow = await tx.document.findUnique({where:{collection_id:{collection:'clients',id:String(c.clientId)}}});
         const client = (clientRow?.data||{}) as Record<string,any>;
         const relationship = active.find(m=>m.id===client.relId) || active.find(m=>String(m.area).toLowerCase()==='relacionamento') || active.find(m=>m.id===client.ownerId);
