@@ -49,7 +49,12 @@ export class AdminController {
   async update(@Param('id') id: string, @Body() body: any, @Req() req: Request) {
     const actor = await this.admin(req); const target = await this.prisma.user.findUnique({ where: { id } });
     if (!target) throw new NotFoundException('not_found');
-    if (target.role !== 'member' && actor.role !== 'owner') throw new ForbiddenException('Só o dono altera administradores do servidor.');
+    // Administradores do servidor podem recuperar o acesso de outro editor,
+    // mas não alterar seu papel, vínculo, status ou outros dados privilegiados.
+    const passwordResetOnly = body?.resetPassword === true && Object.keys(body).every(key => key === 'resetPassword');
+    if (actor.role !== 'owner' && target.role !== 'member' &&
+        !(actor.role === 'editor' && target.role === 'editor' && passwordResetOnly))
+      throw new ForbiddenException('Só o dono altera administradores do servidor.');
     if (target.id === actor.id && (body.status || body.role)) throw new BadRequestException('Você não pode alterar o próprio status ou papel.');
     const data: Prisma.UserUpdateInput = {}; const result: any = { ok: true };
     if (body.username != null) {
