@@ -5,8 +5,9 @@
 COLS.push('calendars');S.calendars=[];
 IC.calendarios='<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M7.5 14h3M13.5 14h3M7.5 17.2h3"/>';
 {const i=VIEWS.findIndex(v=>v[0]==='producao');VIEWS.splice(i>=0?i+1:2,0,['calendarios','Calendários','Calendário'])}
-VIEWS.push(['atendimento','Atendimento','Atendimento'],['editorial','Calendário editorial','Editorial']);
-IC.atendimento=IC.calendarios;IC.editorial=IC.calendarios;
+VIEWS.push(['atendimento','Atendimento','Atendimento']);
+IC.atendimento='<path d="M3 14v-3a9 9 0 0 1 18 0v3M3 13h3v6H3zM18 13h3v6h-3zM18 19c0 2-2 3-6 3"/>';
+VIEW_ALIAS.editorial=['calendarios','calView','editorial'];
 const CAL_ST=['producao','pendente','copy','revisao_interna','com_cliente','ajustes_cliente','pronto_programar','artes','validacao','entregue'];
 const CAL_COL={ajustes_cliente:'Ajustes do cliente',pronto_programar:'Pronto para programar',com_cliente:'Com o cliente',revisao_interna:'Revisão interna',producao:'Em produção',pendente:'Pendentes / não iniciados',copy:'Pré-calendário / copy',artes:'Desenvolvimento das artes',validacao:'Aguardando validação',entregue:'Entregues'};
 const CAL_L={ajustes_cliente:'Ajustes do cliente',pronto_programar:'Pronto para programar',com_cliente:'Com o cliente',revisao_interna:'Revisão interna',producao:'Em produção',pendente:'Pendente',copy:'Pré-calendário (copy)',artes:'Desenvolvimento das artes',validacao:'Aguardando validação',entregue:'Entregue'};
@@ -101,7 +102,8 @@ function calCard(c){const late=calLate(c);let who,ft;
  const adj=c.stage==='artes'&&c.rounds?`<span class="adj">${c.rounds>1?c.rounds+' ajustes':'Em ajuste'}</span>`:'';
  return `<button class="cal-card ${late?'late':''}" data-act="cal-open" data-id="${esc(c.id)}"><span class="cal-ct">${clientLogo(c.clientId,26)}<b>${esc(cName(c.clientId))}</b></span><span class="cal-who">${who}</span><span class="cal-ft"><span>${esc(calMonthL(c.month))}</span>${ft}${adj}${c.programming?.status==='subiu_mlabs'?`<span class="pill p-ok">No mLabs · ${esc(calDT(c.programming.confirmedAt))}</span>`:''}</span>${typeof cfCardBadge==='function'?cfCardBadge(c):''}</button>`}
 
-function vCalendarios(){const mm=myMember();if(!calSeeAll())ui.calWho='all';
+function calViewTabs(){return `<div class="row" role="group" aria-label="Visualização de calendários" style="margin:0 0 14px">${[['production','Produção'],['editorial','Calendário editorial']].map(([key,label])=>`<button class="btn ${(ui.calView||'production')===key?'primary':''}" aria-pressed="${(ui.calView||'production')===key}" data-act="cal-view-tab" data-v="${key}">${label}</button>`).join('')}</div>`}
+function vCalendarios(){if(ui.calView==='editorial')return vEditorialTerzo();const mm=myMember();if(!calSeeAll())ui.calWho='all';
  if(!ui.calInit&&mode!=='wait'){ui.calInit=true;if(mm&&!isAdmin()&&S.calendars.some(c=>c.month===ui.calMonth&&calPeople(c).includes(mm.id)))ui.calWho=mm.id}
  const all=S.calendars.filter(c=>(ui.calMonth==='all'||c.month===ui.calMonth)&&calVisible(c));const L=calFiltered();
  const n=s=>L.filter(c=>c.stage===s).length;const late=L.filter(calLate).length;
@@ -120,11 +122,11 @@ function vCalendarios(){const mm=myMember();if(!calSeeAll())ui.calWho='all';
   <div class="kpi"><div class="l">Aguardando aprovação</div><div class="v">${L.filter(c=>cfState(c)==='pendente').length}</div><div class="s">${(k=>k?k+' aprovado'+(k>1?'s':'')+', falta entregar':'na área de Aprovações')(L.filter(c=>cfState(c)==='aprovada').length)}</div></div>
   <div class="kpi"><div class="l">Devolvidos</div><div class="v" ${L.some(c=>cfState(c)==='ajustes')?'style="color:var(--crit)"':''}>${L.filter(c=>cfState(c)==='ajustes').length}</div><div class="s">em ajuste com o designer</div></div>
   <div class="kpi"><div class="l">Entregues</div><div class="v">${n('entregue')}</div><div class="s">${L.length?Math.round(n('entregue')/L.length*100):0}% do mês</div></div></div>`;
- if(!all.length)return head+bar+emptyBox('Nenhum calendário cadastrado para '+(ui.calMonth==='all'?'os meses':calMonthL(ui.calMonth)),isAdmin()?'Use “Gerar calendários do mês” para criar a partir dos clientes ativos (você confere a lista antes) ou “Novo calendário” para um cliente específico.':'Peça para a liderança gerar os calendários do mês ou cadastre um em “Novo calendário”.');
+ if(!all.length)return head+calViewTabs()+bar+emptyBox('Nenhum calendário cadastrado para '+(ui.calMonth==='all'?'os meses':calMonthL(ui.calMonth)),isAdmin()?'Use “Gerar calendários do mês” para criar a partir dos clientes ativos (você confere a lista antes) ou “Novo calendário” para um cliente específico.':'Peça para a liderança gerar os calendários do mês ou cadastre um em “Novo calendário”.');
  const selMode=isAdmin()&&!!ui.calSelOn;const openL=L.filter(c=>c.stage!=='entregue');if(selMode){const ok=new Set(openL.map(c=>c.id));ui.calSel=new Set([...(ui.calSel||[])].filter(x=>ok.has(x)))}
  const selBar=selMode?calSelBar(openL):'';
  const board=`<div class="cal-board">${CAL_ST.map(s=>{const cs=L.filter(c=>c.stage===s).sort(calSort);return `<section class="cal-col c-${s}" aria-label="${CAL_COL[s]}"><h3><span>${CAL_COL[s]}</span><span class="num">${cs.length}</span></h3>${cs.map(c=>selMode?calSelCard(c):calCard(c)).join('')||'<div class="cal-none">Nenhum</div>'}</section>`}).join('')}</div>`;
- return (pgAllowed()?'<div class="row" style="margin-bottom:12px"><button class="btn primary" data-act="cal-pg-board">Atendimento · Programação</button></div>':'')+head+bar+kpis+selBar+(L.length?'':`<p style="margin:0;color:var(--muted);font-size:14px">Nenhum calendário com esses filtros em ${ui.calMonth==='all'?'todos os meses':calMonthL(ui.calMonth)}.</p>`)+board}
+ return head+calViewTabs()+bar+kpis+selBar+(L.length?'':`<p style="margin:0;color:var(--muted);font-size:14px">Nenhum calendário com esses filtros em ${ui.calMonth==='all'?'todos os meses':calMonthL(ui.calMonth)}.</p>`)+board}
 
 /* ---------- detalhe ---------- */
 function calNextBox(c){const can=calCanEdit(c),val=calCanVal();const deny='<p style="color:var(--muted);font-size:13px">Só os responsáveis por este calendário e a liderança movimentam as etapas.</p>';
@@ -208,7 +210,7 @@ function vEditorialTerzo(){
  const clients=[...new Set(eligible.map(c=>c.clientId))].sort((a,b)=>cName(a).localeCompare(cName(b),'pt'));
  const posts=eligible.filter(c=>c.month===month&&(client==='all'||c.clientId===client)).flatMap(c=>(c.posts||[]).filter(p=>p.date).map(p=>({...p,calendar:c})));
  const g=postMonthGrid(month,posts);
- return `<div class="head"><div><h1>Calendário editorial</h1><p>Publicações com copy concluída e acompanhamento da programação.</p></div></div><div class="cal-bar"><div class="row"><label>Mês <input type="month" id="editorial-month" value="${esc(month)}"></label><label>Cliente <select id="editorial-client"><option value="all">Todos</option>${clients.map(id=>`<option value="${esc(id)}" ${client===id?'selected':''}>${esc(cName(id))}</option>`).join('')}</select></label></div></div><div class="post-calendar-wrap"><div class="post-calendar">${['SEG','TER','QUA','QUI','SEX','SÁB','DOM'].map(d=>`<div class="post-week-label">${d}</div>`).join('')}${Array.from({length:g.offset},()=>'<div></div>').join('')}${g.days.map(d=>`<div class="post-cell"><b>${d.num}</b>${d.posts.map(p=>`<button class="post-event" style="width:100%;text-align:left" data-act="cal-open" data-id="${esc(p.calendar.id)}"><span class="post-event-title">${esc(cName(p.calendar.clientId))} · ${esc(p.head||p.format||'Publicação')}</span><span class="post-event-meta">${esc(p.time||'')} · ${esc(p.format||'')} · ${esc(p.calendar.programming?.status==='subiu_mlabs'?'No mLabs':PG_ST.find(x=>x[0]===p.calendar.programming?.status)?.[1]||CAL_L[p.calendar.stage]||p.calendar.stage)}</span></button>`).join('')}</div>`).join('')}</div></div>`
+ return `<div class="head"><div><h1>Calendários</h1><p>Publicações com copy concluída e acompanhamento da programação.</p></div></div>${calViewTabs()}<div class="cal-bar"><div class="row"><label>Mês <input type="month" id="editorial-month" value="${esc(month)}"></label><label>Cliente <select id="editorial-client"><option value="all">Todos</option>${clients.map(id=>`<option value="${esc(id)}" ${client===id?'selected':''}>${esc(cName(id))}</option>`).join('')}</select></label></div></div><div class="post-calendar-wrap"><div class="post-calendar">${['SEG','TER','QUA','QUI','SEX','SÁB','DOM'].map(d=>`<div class="post-week-label">${d}</div>`).join('')}${Array.from({length:g.offset},()=>'<div></div>').join('')}${g.days.map(d=>`<div class="post-cell"><b>${d.num}</b>${d.posts.map(p=>`<button class="post-event" style="width:100%;text-align:left" data-act="cal-open" data-id="${esc(p.calendar.id)}"><span class="post-event-title">${esc(cName(p.calendar.clientId))} · ${esc(p.head||p.format||'Publicação')}</span><span class="post-event-meta">${esc(p.time||'')} · ${esc(p.format||'')} · ${esc(p.calendar.programming?.status==='subiu_mlabs'?'No mLabs':PG_ST.find(x=>x[0]===p.calendar.programming?.status)?.[1]||CAL_L[p.calendar.stage]||p.calendar.stage)}</span></button>`).join('')}</div>`).join('')}</div></div>`
 }
 document.addEventListener('change',e=>{if(e.target.id==='editorial-month'){ui.editorialMonth=e.target.value||thisMonth();refresh()}if(e.target.id==='editorial-client'){ui.editorialClient=e.target.value;refresh()}});
 
@@ -372,8 +374,9 @@ document.addEventListener('input',e=>{if(e.target.id==='cal-q'){ui.calQ=e.target
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]');if(!b||!String(b.dataset.act).startsWith('cal-'))return;const a=b.dataset.act,id=b.dataset.id,v=b.dataset.v;
  e.stopPropagation();e.preventDefault();const note=()=>($('#cal-note')?.value||'').trim();
  try{switch(a){
+ case'cal-view-tab':if(['production','editorial'].includes(v)){ui.calView=v;refresh()}break;
  case'cal-who':ui.calWho=v;refresh();break;
- case'cal-mine':{const mm=myMember();ui.calMonth=thisMonth();ui.calWho=mm?mm.id:'all';ui.calInit=true;go('calendarios');break}
+ case'cal-mine':{ui.calView='production';const mm=myMember();ui.calMonth=thisMonth();ui.calWho=mm?mm.id:'all';ui.calInit=true;go('calendarios');break}
  case'cal-copy-open':b.disabled=true;try{await calCopyOpen(id)}finally{b.disabled=false}break;
  case'cal-copy-draft':case'cal-copy-submit':b.disabled=true;try{await calCopySave(id,a==='cal-copy-submit')}finally{b.disabled=false}break;
  case'cal-review-preview':calReviewPreview(id);break;
