@@ -723,7 +723,7 @@ const VIEWS=[['meudia','Meu dia','Meu dia'],['painel','Painel','Painel'],['produ
 function svg(k){return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${IC[k]}</svg>`}
 function renderNav(){const wc=mode==='wait'?0:waiting().length;
  const b=(k,l)=>`<button data-act="nav" data-v="${k}" ${ui.view===k?'aria-current="page"':''}>${svg(k)}<span>${l}</span>${(()=>{const n=k==='chat'&&mode!=='wait'?chatUnreadAll():k==='projetos'?wc:k==='meudia'&&mode!=='wait'&&myMember()?openTasks(t=>t.assigneeId===myMember().id).filter(t=>taskState(t)!=='ok').length:k==='follow'&&mode!=='wait'?S.follows.filter(f=>f.status!=='Feito'&&fuState(f)!=='ok'&&(!myMember()||isAdmin()||fuOwns(f,myMember().id))).length:0;return n?`<span class="badge">${n}</span>`:''})()}</button>`;
- $('#nav').innerHTML=VIEWS.map(([k,l])=>b(k,l)).join('');$('#mobnav').innerHTML=VIEWS.map(([k,,s])=>b(k,s)).join('');
+ $('#nav').innerHTML=VIEWS.filter(([k])=>k!=='atendimento'||mode==='wait'||pgAllowed()).map(([k,l])=>b(k,l)).join('');$('#mobnav').innerHTML=VIEWS.filter(([k])=>k!=='atendimento'||mode==='wait'||pgAllowed()).map(([k,,s])=>b(k,s)).join('');
  const mm=mode==='wait'?null:myMember();
  $('#whoami').innerHTML=mm?`<div class="who"><button class="who-me" data-act="profile" data-id="${mm.id}" title="Meu perfil">${meAv(mm,32)}<span style="min-width:0"><b>${esc(mm.name)}</b><small>${esc(mm.area)}${isAdmin()?' · Administrador':''}</small></span></button><button class="who-x" data-act="unlink-me" title="Desvincular minha conta">Trocar</button></div>`
   :me.id&&mode==='db'?`<button class="who" data-act="link-open" style="width:100%;text-align:left"><span class="av" style="background:#333">?</span><span><b>Conta não vinculada</b><small>Toque para dizer quem é você</small></span></button>`:''}
@@ -3041,13 +3041,13 @@ function renderNav(){const mm=mode==='wait'?null:myMember();const adm=mode!=='wa
   if(k==='comercial')return S.follows.filter(f=>f.status!=='Feito'&&isCad(f)&&fuState(f)!=='ok'&&(adm||!mm||fuOwns(f,mm.id))).length;
   return 0};
  const b=(k,l)=>{const n=badge(k);return `<button data-act="nav" data-v="${k}" ${ui.view===k?'aria-current="page"':''}>${svg(k)}<span>${l}</span>${n?`<span class="badge">${n}</span>`:''}</button>`};
- $('#nav').innerHTML=VIEWS.map(([k,l])=>b(k,l)).join('');$('#mobnav').innerHTML=VIEWS.map(([k,,s])=>b(k,s)).join('');
+ $('#nav').innerHTML=VIEWS.filter(([k])=>k!=='atendimento'||mode==='wait'||pgAllowed()).map(([k,l])=>b(k,l)).join('');$('#mobnav').innerHTML=VIEWS.filter(([k])=>k!=='atendimento'||mode==='wait'||pgAllowed()).map(([k,,s])=>b(k,s)).join('');
  $('#whoami').innerHTML=mm?`<div class="who"><button class="who-me" data-act="profile" data-id="${mm.id}" title="Meu perfil">${meAv(mm,32)}<span style="min-width:0"><b>${esc(mm.name)}</b><small>${esc(mm.area)}${isAdmin()?' · Administrador':''}</small></span></button><button class="who-x" data-act="unlink-me" title="Desvincular minha conta">Trocar</button></div>`
   :me.id&&mode==='db'?`<button class="who" data-act="link-open" style="width:100%;text-align:left"><span class="av" style="background:#333">?</span><span><b>Conta não vinculada</b><small>Toque para dizer quem é você</small></span></button>`:''}
 function refresh(){if(mode==='wait')return;applyMine();if(VIEW_ALIAS[ui.view])ui.view=aliasView(ui.view);renderNav();
  const a=document.activeElement,id=a&&a.id&&$('#main').contains(a)?a.id:null,ss=id?a.selectionStart:null;
  resolveNames();autoLink();applyMine();
- $('#main').innerHTML=linkBanner()+({meudia:vMeuDia,painel:vPainel,producao:vProducao,clientes:vClientes,comercial:vComercial,estrategia:vEstrategia,planejamento:vPlanejamento,agenda:vAgenda,criativos:vCriativos,validacaocliente:vValidacaoCliente,equipe:vEquipe}[ui.view]||vPainel)();
+ $('#main').innerHTML=linkBanner()+({meudia:vMeuDia,painel:vPainel,producao:vProducao,clientes:vClientes,comercial:vComercial,estrategia:vEstrategia,planejamento:vPlanejamento,agenda:vAgenda,criativos:vCriativos,validacaocliente:vValidacaoCliente,calendarios:vCalendarios,aprovacoes:vAprovacoes,atendimento:vProgramacao,editorial:vEditorialTerzo,equipe:vEquipe}[ui.view]||vPainel)();
  if(id){const n=document.getElementById(id);if(n){n.focus();try{n.setSelectionRange(ss,ss)}catch(e){}}}
  cwRender();
  if(modalCtx&&modalCtx.rerender){const f=document.activeElement;if(!(f&&$('#modal').contains(f)&&/^(TEXTAREA|INPUT)$/.test(f.tagName)))modalCtx.rerender()}}
