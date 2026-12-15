@@ -18,7 +18,7 @@ export class StorageController {
   async status(@Req() req: Request) { await this.admin(req); return this.reconciliation.status(); }
 
   @Get('bindings')
-  async bindings(@Req() req: Request) { await this.admin(req); return { bindings: await this.reconciliation.listBindings() }; }
+  async bindings(@Req() req: Request) { await this.admin(req); return { bindings: (await this.reconciliation.listBindings()).map(row => ({ ...row, createdAt: Number(row.createdAt), updatedAt: Number(row.updatedAt), lastVerifiedAt: row.lastVerifiedAt == null ? null : Number(row.lastVerifiedAt) })) }; }
 
   @Get('folders')
   async folders(@Req() req: Request) {
@@ -32,7 +32,7 @@ export class StorageController {
     await this.admin(req);
     const folder = String(body?.folder || '').trim();
     if (!segmentPattern.test(clientId) || !folder || folder.length > 300) throw new BadRequestException('invalid_argument');
-    try { return await this.reconciliation.setBinding(clientId, folder); }
+    try { const row = await this.reconciliation.setBinding(clientId, folder); return { ...row, createdAt: Number(row.createdAt), updatedAt: Number(row.updatedAt), lastVerifiedAt: row.lastVerifiedAt == null ? null : Number(row.lastVerifiedAt) }; }
     catch (error) { throw this.externalError(error); }
   }
 
