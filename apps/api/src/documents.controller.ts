@@ -33,7 +33,13 @@ export class DocumentsController {
       const task = previous?.data as Record<string, any> | undefined;
       if (task && ['art', 'video'].includes(task.calendarPiece))
         return this.updateProductionPiece(user, body.id, body.data);
-      if (body.data.calendarPiece) throw new ForbiddenException('calendar_piece_is_server_managed');
+      if (task?.calendarCopy === true) return this.updateCalendarCopy(user, body.id, body.data);
+      if (body.data.calendarPiece || body.data.calendarCopy) throw new ForbiddenException('calendar_piece_is_server_managed');
+    }
+    if (body.coll === 'calendars') {
+      const current = await this.prisma.document.findUnique({ where: { collection_id: { collection: 'calendars', id: body.id } } });
+      if ((current?.data as any)?.productionVersion === 2 || body.data.productionVersion === 2)
+        throw new ForbiddenException('production_calendar_is_server_managed');
     }
     await this.validateSensitiveWrite(user, body.coll, body.id, body.data);
     await this.validatePortfolioWrite(user, body.coll, body.id, body.data);
@@ -126,6 +132,10 @@ export class DocumentsController {
       const leader = this.access.level(user) >= 3 || (linked && (actor!.leader === true || actor!.admin === true));
       const assigned = linked && user.memberId === before.assigneeId;
       if (!leader && !assigned) throw new ForbiddenException('calendar_piece_permission_denied');
+      // Serializar as aprovações do mesmo calendário antes de ler o conjunto de peças.
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${String(before.calendarId)}))`;
+      const fresh = await tx.document.findUnique({ where: { collection_id: { collection: 'todos', id } } });
+      Object.assign(before, fresh?.data || {});
       const from = String(before.status), to = String(input.status || from);
       const data: Record<string, any> = { ...before };
       if (to !== from) {
@@ -167,10 +177,89 @@ export class DocumentsController {
         data.files = [...(Array.isArray(before.files) ? before.files : []), ...added.map((file: any) => ({ assetId: file.assetId, name: String(file.name || '').slice(0, 500), type: String(file.type || '').slice(0, 200), at: stamp, by: user.id }))];
       }
       await tx.document.update({ where: { collection_id: { collection: 'todos', id } }, data: { data: data as Prisma.InputJsonValue, updatedAt: now(), updatedBy: user.id } });
-      return data;
+      let calendar: Record<string, any> | null = null;
+      let copyTask: Record<string, any> | null = null;
+      if (to === 'Concluída' && from !== to) {
+        const calendarId = String(before.calendarId);
+        const parent = await tx.document.findUnique({ where: { collection_id: { collection: 'calendars', id: calendarId } } });
+        const c = parent?.data as Record<string, any> | undefined;
+        if (c?.productionVersion === 2 && c.stage === 'producao' && Array.isArray(c.taskIds) && c.taskIds.length > 0) {
+          const rows = await tx.document.findMany({ where: { collection: 'todos', id: { in: c.taskIds } } });
+          const pieces = rows.map(r => ({ id: r.id, ...(r.data as Record<string, any>) }));
+          if (pieces.length === c.taskIds.length && pieces.every(p => p.status === 'Concluída' && p.calendarId === calendarId)) {
+            const client = await tx.document.findUnique({ where: { collection_id: { collection: 'clients', id: c.clientId } } });
+            const cl = (client?.data || {}) as Record<string, any>;
+            const [year, month] = String(c.month).split('-').map(Number);
+            const weekdays = ['dom','seg','ter','qua','qui','sex','sab'];
+            const dates: string[] = [];
+            for (let day = 1; day <= new Date(Date.UTC(year, month, 0)).getUTCDate(); day++) {
+              const date = new Date(Date.UTC(year, month - 1, day));
+              if (Array.isArray(cl.postingDays) && cl.postingDays.includes(weekdays[date.getUTCDay()])) dates.push(date.toISOString().slice(0,10));
+            }
+            const ordered = pieces.sort((a,b) => String(a.calendarPiece).localeCompare(String(b.calendarPiece)) || Number(a.pieceNumber)-Number(b.pieceNumber));
+            const posts = ordered.map((p,i) => ({ id: p.id, taskId: p.id, files: p.files || [], format: p.pieceFormat || '', head: p.head || '', subhead: p.subhead || '', caption: '', cta: '', hashtags: '', slides: '', date: dates[i] || '', time: /^([01]\\d|2[0-3]):[0-5]\\d$/.test(String(cl.postingTime || '')) ? cl.postingTime : '12:00' }));
+            const copyId = calendarId + '__copy';
+            copyTask = { calendarCopy: true, calendarId, clientId: c.clientId, title: 'Copy do calendário', assigneeId: c.copyId || c.artId, assigneeIds: [], status: 'Aberto', tipo: 'Calendário', createdBy: user.id, createdAt: stamp.slice(0,10), openedAt: stamp, files: [], history: [{ s:'Aberto', at:stamp, by:user.id }] };
+            await tx.document.create({ data: { collection:'todos', id:copyId, data:copyTask as Prisma.InputJsonValue, updatedAt:now(), updatedBy:user.id } });
+            calendar = { ...c, stage:'copy', copyTaskId:copyId, posts, history:[...(c.history || []), { at:stamp, by:user.id, k:'etapa', to:'copy' }] };
+            await tx.document.update({ where:{collection_id:{collection:'calendars',id:calendarId}}, data:{data:calendar as Prisma.InputJsonValue,updatedAt:now(),updatedBy:user.id} });
+          }
+        }
+      }
+      return { data, calendar, copyTask };
     });
-    this.events.broadcast('todos', id, result);
-    return { ok: true, data: result };
+    this.events.broadcast('todos', id, result.data);
+    if (result.calendar) this.events.broadcast('calendars', result.data.calendarId, result.calendar);
+    if (result.copyTask) this.events.broadcast('todos', result.data.calendarId + '__copy', result.copyTask);
+    return { ok: true, data: result.data };
+  }
+
+
+  private async updateCalendarCopy(user: any, id: string, input: Record<string, any>) {
+    const stamp = new Date().toISOString();
+    const result = await this.prisma.$transaction(async tx => {
+      const initial = await tx.document.findUnique({where:{collection_id:{collection:'todos',id}}});
+      const t = initial?.data as Record<string,any> | undefined;
+      if (!t?.calendarCopy) throw new BadRequestException('invalid_copy_task');
+      const calendarId = String(t.calendarId);
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${calendarId}))`;
+      const row = await tx.document.findUnique({where:{collection_id:{collection:'todos',id}}});
+      const task = row?.data as Record<string,any> | undefined;
+      const parent = await tx.document.findUnique({where:{collection_id:{collection:'calendars',id:calendarId}}});
+      const c = parent?.data as Record<string,any> | undefined;
+      if (!task?.calendarCopy || !c || c.stage !== 'copy' || c.copyTaskId !== id) throw new BadRequestException('copy_not_editable');
+      const member = user.memberId ? await tx.document.findUnique({where:{collection_id:{collection:'members',id:user.memberId}}}) : null;
+      const actor = member?.data as Record<string,any> | undefined;
+      if (this.access.level(user)<3 && (!actor || actor.disabled || actor.accountId!==user.id || task.assigneeId!==user.memberId)) throw new ForbiddenException('copy_permission_denied');
+      const action = input.copyAction;
+      if (!['start','draft','submit'].includes(action)) throw new BadRequestException('invalid_copy_action');
+      const posts = Array.isArray(c.posts) ? c.posts : [];
+      let edited = posts;
+      if (action !== 'start') {
+        if (!Array.isArray(input.copyPosts) || input.copyPosts.length!==posts.length || new Set(input.copyPosts.map((p:any)=>p.id)).size!==posts.length) throw new BadRequestException('invalid_copy_posts');
+        const byId = new Map(input.copyPosts.map((p:any)=>[p.id,p]));
+        edited = posts.map((p:any)=>{
+          const incoming = byId.get(p.id) as any;
+          if (!incoming) throw new BadRequestException('invalid_copy_post');
+          const next = {...p};
+          for (const key of ['format','head','subhead','caption','cta','hashtags','slides','date','time']) next[key] = String(incoming[key] || '').slice(0,10000);
+          const date = new Date(next.date+'T12:00:00Z');
+          if (next.date && (!/^\\d{4}-\\d{2}-\\d{2}$/.test(next.date) || !next.date.startsWith(c.month+'-') || !Number.isFinite(date.getTime()) || date.toISOString().slice(0,10)!==next.date)) throw new BadRequestException('invalid_copy_date');
+          if (next.time && !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(next.time)) throw new BadRequestException('invalid_copy_time');
+          if (action==='submit' && (!next.date || !next.caption.trim())) throw new BadRequestException('copy_requires_caption_and_date');
+          return next;
+        });
+      }
+      const done = action==='submit';
+      const updated = {...task,status:done?'Concluída':'Em execução',...(done?{doneAt:stamp.slice(0,10)}:{})};
+      const calendar = {...c,posts:edited,stage:done?'revisao_interna':'copy',...(done?{copySubmittedAt:stamp,copySubmittedBy:user.id}: {})};
+      await tx.document.update({where:{collection_id:{collection:'todos',id}},data:{data:updated as Prisma.InputJsonValue,updatedAt:now(),updatedBy:user.id}});
+      await tx.document.update({where:{collection_id:{collection:'calendars',id:calendarId}},data:{data:calendar as Prisma.InputJsonValue,updatedAt:now(),updatedBy:user.id}});
+      return {updated,calendar,calendarId};
+    });
+    this.events.broadcast('todos',id,result.updated);
+    this.events.broadcast('calendars',result.calendarId,result.calendar);
+    return {ok:true,data:result.updated};
   }
 
   @Post('db/delete')
