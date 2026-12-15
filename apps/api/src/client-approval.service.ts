@@ -200,8 +200,11 @@ export class ClientApprovalService {
     }
     const snap = await this.snapshot(kind as ApprovalKind, data, clientId, clientName);
     const token = randomBytes(32).toString('hex');
+    let reused = false;
+    let approvalId: string;
     const now = BigInt(Date.now());
     const recordId = randomBytes(16).toString('hex');
+    approvalId = recordId;
     let updatedCalendar: Record<string,unknown> | undefined;
     await this.prisma.$transaction(async (db) => {
       if (production) {
@@ -209,10 +212,20 @@ export class ClientApprovalService {
         const fresh = await db.document.findUnique({where:{collection_id:{collection:'calendars',id:targetId}}});
         const c = fresh?.data as Record<string,any> | undefined;
         if (!fresh || fresh.updatedAt !== target.updatedAt || c?.stage !== 'revisao_interna') throw new ConflictException('copy_changed_review_again');
+        const previous = await db.clientApproval.findFirst({where:{kind,targetId,revokedAt:null},orderBy:{createdAt:'desc'}});
+        if (previous && (previous.snapshot as unknown as ApprovalSnapshot).production) {
+          const old = previous.snapshot as unknown as ApprovalSnapshot;
+          snap.version = (old.version || 1) + 1;
+          snap.responses = (old.responses || []).filter(r=>r.decision==='approved' && snap.posts?.some(p=>p.id===r.id));
+          reused = true;
+          approvalId = previous.id;
+          await db.clientApproval.update({where:{id:previous.id},data:{snapshot:snap as unknown as Prisma.InputJsonValue,status:'pending',decidedAt:null,decidedBy:null,comment:null,sourceUpdatedAt:now,expiresAt:now+14n*86_400_000n}});
+        }
         const stamp = new Date().toISOString();
         updatedCalendar = {...c,stage:'com_cliente',copyReviewedAt:stamp,copyReviewedBy:user.id,history:[...(c.history||[]),{k:'etapa',to:'com_cliente',at:stamp,by:user.id}]};
         await db.document.update({where:{collection_id:{collection:'calendars',id:targetId}},data:{data:updatedCalendar as Prisma.InputJsonValue,updatedAt:now,updatedBy:user.id}});
       }
+      if (reused) return;
       // Nova versão cancela somente convites pendentes do mesmo conteúdo.
       await db.clientApproval.updateMany({
         where: { kind, targetId, status: 'pending', revokedAt: null },
@@ -229,7 +242,7 @@ export class ClientApprovalService {
       });
     });
     if (updatedCalendar) this.events?.broadcast('calendars',targetId,updatedCalendar);
-    return { id: recordId, token, expiresAt: Number(now + 14n * 86_400_000n) };
+    return { id: approvalId, token: reused ? null : token, reused, expiresAt: Number(now + 14n * 86_400_000n) };
   }
 
   async list(user: User, kind: string, targetId: string) {
@@ -369,17 +382,47 @@ export class ClientApprovalService {
         if (!['approved','changes'].includes(decision) || (decision==='changes' && (!['text','art','both'].includes(adjustmentType)||comment.length<3))) throw new BadRequestException('invalid_post_response');
         answers.set(String(r.id),{id:String(r.id),decision,adjustmentType:decision==='changes'?adjustmentType:'',comment:decision==='changes'?comment:'',name,at:stamp});
       }
+      for (const prior of snapshot.responses || []) {
+        if (prior.decision==='approved') {
+          if (answers.get(prior.id)?.decision!=='approved') throw new BadRequestException('previous_approval_is_locked');
+          answers.set(prior.id,prior);
+        }
+      }
       const responses = [...answers.values()];
       const parent = await db.document.findUnique({where:{collection_id:{collection:'calendars',id:row.targetId}}});
       const c = parent?.data as Record<string,any> | undefined;
       if (!c || c.stage!=='com_cliente') throw new ConflictException('calendar_not_with_client');
       const approved = responses.every(r=>r.decision==='approved');
-      const calendar = {...c,stage:approved?'pronto_programar':'ajustes_cliente',clientResponses:responses,clientRespondedAt:stamp,history:[...(c.history||[]),{k:'cliente',to:approved?'pronto_programar':'ajustes_cliente',at:stamp,by:name}]};
+      const taskUpdates: Array<{id:string;data:Record<string,any>}> = [];
+      const changes = responses.filter(r=>r.decision==='changes');
+      const artChanges = changes.filter(r=>r.adjustmentType==='art'||r.adjustmentType==='both');
+      const nextStage = approved?'pronto_programar':artChanges.length?'ajustes_cliente':'copy';
+      for (const answer of artChanges) {
+        const post = (c.posts||[]).find((p:any)=>p.id===answer.id);
+        const taskId = String(post?.taskId||'');
+        const taskRow = await db.document.findUnique({where:{collection_id:{collection:'todos',id:taskId}}});
+        const task = taskRow?.data as Record<string,any>|undefined;
+        if (!task || task.calendarId!==row.targetId || !['art','video'].includes(task.calendarPiece)) throw new BadRequestException('invalid_calendar_piece');
+        const updated = {...task,status:'Em ajustes',doneAt:'',approvedAt:'',files:[],comments:[...(task.comments||[]),{text:answer.comment,at:stamp,by:'client:'+name,kind:'Ajustes do cliente'}],history:[...(task.history||[]),{s:'Em ajustes',at:stamp,by:'client:'+name,note:answer.comment}]};
+        await db.document.update({where:{collection_id:{collection:'todos',id:taskId}},data:{data:updated as Prisma.InputJsonValue,updatedAt:time,updatedBy:'client:'+name}});
+        taskUpdates.push({id:taskId,data:updated});
+      }
+      if (!approved && !artChanges.length) {
+        const taskId = String(c.copyTaskId||'');
+        const taskRow = await db.document.findUnique({where:{collection_id:{collection:'todos',id:taskId}}});
+        const task = taskRow?.data as Record<string,any>|undefined;
+        if (!task?.calendarCopy || task.calendarId!==row.targetId) throw new BadRequestException('invalid_copy_task');
+        const updated = {...task,status:'Em ajustes',doneAt:'',comments:[...(task.comments||[]),...changes.map(r=>({text:r.comment,at:stamp,by:'client:'+name,kind:'Ajustes do cliente'}))],history:[...(task.history||[]),{s:'Em ajustes',at:stamp,by:'client:'+name}]};
+        await db.document.update({where:{collection_id:{collection:'todos',id:taskId}},data:{data:updated as Prisma.InputJsonValue,updatedAt:time,updatedBy:'client:'+name}});
+        taskUpdates.push({id:taskId,data:updated});
+      }
+      const calendar = {...c,stage:nextStage,clientResponses:responses,clientRespondedAt:stamp,clientResponseHistory:[...(c.clientResponseHistory||[]),{version:snapshot.version,responses}],history:[...(c.history||[]),{k:'cliente',to:nextStage,at:stamp,by:name}]};
       await db.document.update({where:{collection_id:{collection:'calendars',id:row.targetId}},data:{data:calendar as Prisma.InputJsonValue,updatedAt:time,updatedBy:'client:'+name}});
       await db.clientApproval.update({where:{id:row.id},data:{status:approved?'approved':'changes',decidedBy:name,decidedAt:time,snapshot:{...snapshot,responses} as unknown as Prisma.InputJsonValue,sourceUpdatedAt:time}});
-      return {calendar,status:approved?'approved':'changes',responses};
+      return {calendar,status:approved?'approved':'changes',responses,taskUpdates};
     });
     this.events?.broadcast('calendars',row.targetId,result.calendar);
+    for (const task of result.taskUpdates) this.events?.broadcast('todos',task.id,task.data);
     return {ok:true,status:result.status,responses:result.responses};
   }
 
