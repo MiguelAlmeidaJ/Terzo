@@ -11,6 +11,9 @@ type FileItem = { assetId?: string; url?: string; name: string; mime?: string };
 type PostItem = { id: string; date: string; title: string; caption: string; format: string; notes: string; kind: string; creativeId?: string; movedFrom?: string };
 type ApprovalSnapshot = {
   clientName: string;
+  production?: boolean;
+  version?: number;
+  responses?: Array<{id:string;decision:string;adjustmentType:string;comment:string;name:string;at:string}>;
   kind: ApprovalKind;
   title: string;
   month?: string;
@@ -180,7 +183,7 @@ export class ClientApprovalService {
     if (kind === 'calendar' && !files.length && !posts?.some((post) => post.title || post.caption))
       throw new BadRequestException('calendar_needs_content');
     if (kind === 'creative' && !files.length) throw new BadRequestException('creative_needs_file');
-    return { clientName, kind, title, ...(kind === 'calendar' ? { month, posts, creativeVersions } : {}), files };
+    return { clientName, kind, title, ...(data.productionVersion === 2 ? {production:true,version:1} : {}), ...(kind === 'calendar' ? { month, posts, creativeVersions } : {}), files };
   }
 
   async create(user: User, input: { kind?: string; targetId?: string }) {
@@ -291,6 +294,10 @@ export class ClientApprovalService {
       where: { collection_id: { collection, id: row.targetId } },
       select: { updatedAt: true },
     });
+    if ((row.snapshot as unknown as ApprovalSnapshot).production) {
+      if (!source) throw new NotFoundException('target_not_found');
+      return; // Snapshot publicado permanece isolado dos rascunhos internos.
+    }
     if (!source || source.updatedAt !== row.sourceUpdatedAt)
       throw new ConflictException('material_updated_request_new_link');
     const snapshot = row.snapshot as unknown as ApprovalSnapshot;
@@ -317,9 +324,10 @@ export class ClientApprovalService {
     };
   }
 
-  async decide(token: string, input: { decision?: string; name?: string; comment?: string }) {
+  async decide(token: string, input: { decision?: string; name?: string; comment?: string; version?: number; responses?: unknown[] }) {
     const row = await this.getRecord(token);
     await this.assertCurrent(row);
+    if ((row.snapshot as unknown as ApprovalSnapshot).production) return this.decideProduction(row,input);
     if (row.status !== 'pending') throw new ConflictException('already_decided');
     const decision = safeText(input?.decision, 20);
     if (!['approved', 'changes'].includes(decision)) throw new BadRequestException('invalid_decision');
@@ -338,6 +346,41 @@ export class ClientApprovalService {
         target: row.kind + ':' + row.targetId, details: { approvalId: row.id, clientId: row.clientId } },
     }).catch(() => undefined); // Decisão já confirmada: falha no log não deve causar reenvio.
     return { ok: true, status: decision };
+  }
+
+
+  private async decideProduction(row: ClientApproval, input: {name?:string;version?:number;responses?:unknown[]}) {
+    const name = safeText(input.name,120);
+    if (name.length<2) throw new BadRequestException('name_required');
+    const stamp = new Date().toISOString(), time = BigInt(Date.now());
+    const result = await this.prisma.$transaction(async db => {
+      await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${row.targetId}))`;
+      const fresh = await db.clientApproval.findUnique({where:{id:row.id}});
+      if (!fresh || fresh.revokedAt || fresh.expiresAt<=time || fresh.status!=='pending') throw new ConflictException('already_decided');
+      const snapshot = fresh.snapshot as unknown as ApprovalSnapshot;
+      if (input.version !== snapshot.version) throw new ConflictException('material_updated_request_new_link');
+      const posts = snapshot.posts || [];
+      if (!posts.length || !Array.isArray(input.responses) || input.responses.length!==posts.length) throw new BadRequestException('all_posts_require_response');
+      const answers = new Map<string,any>();
+      for (const raw of input.responses) {
+        const r = raw as Record<string,unknown>;
+        if (!r || !posts.some(p=>p.id===r.id) || answers.has(String(r.id))) throw new BadRequestException('invalid_post_response');
+        const decision = safeText(r.decision,20), adjustmentType = safeText(r.adjustmentType,20), comment = safeText(r.comment,2000);
+        if (!['approved','changes'].includes(decision) || (decision==='changes' && (!['text','art','both'].includes(adjustmentType)||comment.length<3))) throw new BadRequestException('invalid_post_response');
+        answers.set(String(r.id),{id:String(r.id),decision,adjustmentType:decision==='changes'?adjustmentType:'',comment:decision==='changes'?comment:'',name,at:stamp});
+      }
+      const responses = [...answers.values()];
+      const parent = await db.document.findUnique({where:{collection_id:{collection:'calendars',id:row.targetId}}});
+      const c = parent?.data as Record<string,any> | undefined;
+      if (!c || c.stage!=='com_cliente') throw new ConflictException('calendar_not_with_client');
+      const approved = responses.every(r=>r.decision==='approved');
+      const calendar = {...c,stage:approved?'pronto_programar':'ajustes_cliente',clientResponses:responses,clientRespondedAt:stamp,history:[...(c.history||[]),{k:'cliente',to:approved?'pronto_programar':'ajustes_cliente',at:stamp,by:name}]};
+      await db.document.update({where:{collection_id:{collection:'calendars',id:row.targetId}},data:{data:calendar as Prisma.InputJsonValue,updatedAt:time,updatedBy:'client:'+name}});
+      await db.clientApproval.update({where:{id:row.id},data:{status:approved?'approved':'changes',decidedBy:name,decidedAt:time,snapshot:{...snapshot,responses} as unknown as Prisma.InputJsonValue,sourceUpdatedAt:time}});
+      return {calendar,status:approved?'approved':'changes',responses};
+    });
+    this.events?.broadcast('calendars',row.targetId,result.calendar);
+    return {ok:true,status:result.status,responses:result.responses};
   }
 
   async publicAsset(token: string, assetId: string) {
