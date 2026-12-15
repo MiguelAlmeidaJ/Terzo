@@ -4,6 +4,7 @@ import { ClientApproval, Prisma, User } from '@terzo/database';
 import { PrismaService } from './prisma.service';
 import { AccessService } from './access.service';
 import { StorageService } from './storage.service';
+import { EventsService } from './events.service';
 
 type ApprovalKind = 'calendar' | 'creative';
 type FileItem = { assetId?: string; url?: string; name: string; mime?: string };
@@ -44,6 +45,7 @@ export class ClientApprovalService {
     private readonly prisma: PrismaService,
     private readonly access: AccessService,
     readonly storage: StorageService,
+    private readonly events?: EventsService,
   ) {}
 
   private assertKind(kind: string): asserts kind is ApprovalKind {
@@ -88,6 +90,12 @@ export class ClientApprovalService {
       ];
     }
 
+    if (data.productionVersion === 2 && Array.isArray(data.posts)) {
+      return data.posts.flatMap((post: any) => Array.isArray(post?.files) ? post.files : []).flatMap((file: any): FileItem[] => {
+        const assetId = safeText(file?.assetId, 64);
+        return /^[a-f0-9]{32}$/.test(assetId) ? [{ assetId, name: safeText(file.name, 160) || 'Arquivo' }] : [];
+      });
+    }
     const subs = Array.isArray(data.subs) ? data.subs as Array<Record<string, unknown>> : [];
     // Prioriza o material aprovado na validação final; não expõe rascunhos internos.
     const approved = subs.filter((s) => s.stage === 'validacao' && s.status === 'approved').at(-1);
@@ -105,19 +113,24 @@ export class ClientApprovalService {
 
   private posts(data: Record<string, unknown>, month: string): PostItem[] {
     if (!Array.isArray(data.posts)) return [];
-    return data.posts.slice(0, 100).flatMap((raw) => {
+    return data.posts.slice(0, data.productionVersion === 2 ? 200 : 100).flatMap((raw) => {
       if (!raw || typeof raw !== 'object') return [];
       const item = raw as Record<string, unknown>;
       const date = safeText(item.date, 10);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.slice(0, 7) !== month) return [];
       return [{
-        id: safeText(item.id, 80),
+        id: safeText(item.id, 200),
         date,
         title: safeText(item.title, 200),
         caption: safeText(item.caption, 3000),
         format: safeText(item.format, 100),
         notes: safeText(item.notes, 1000),
         kind: item.kind === 'special' ? 'special' : 'regular',
+        ...(data.productionVersion === 2 ? {
+          time: safeText(item.time, 5), head: safeText(item.head, 2000), subhead: safeText(item.subhead, 2000),
+          cta: safeText(item.cta, 10000), hashtags: safeText(item.hashtags, 10000), slides: safeText(item.slides, 10000),
+          assetIds: Array.isArray(item.files) ? item.files.map((f: any) => safeText(f?.assetId, 64)).filter(id => /^[a-f0-9]{32}$/.test(id)) : [],
+        } : {}),
         ...(ID_PATTERN.test(safeText(item.creativeId, 200)) ? { creativeId: safeText(item.creativeId, 200) } : {}),
         ...(item.movedFrom ? { movedFrom: safeText(item.movedFrom, 10) } : {}),
       }];
@@ -174,11 +187,29 @@ export class ClientApprovalService {
     const kind = safeText(input?.kind);
     const targetId = safeText(input?.targetId, 200);
     const { target, data, clientId, clientName } = await this.target(user, kind, targetId);
+    const production = kind === 'calendar' && data.productionVersion === 2;
+    if (production) {
+      const member = user.memberId ? await this.prisma.document.findUnique({where:{collection_id:{collection:'members',id:user.memberId}}}) : null;
+      const actor = member?.data as Record<string,any> | undefined;
+      if (this.access.level(user)<3 && (!actor || actor.disabled || actor.accountId!==user.id || !(actor.leader===true || actor.admin===true)))
+        throw new ForbiddenException('only_leadership_can_review_copy');
+      if (data.stage !== 'revisao_interna') throw new BadRequestException('copy_not_in_review');
+    }
     const snap = await this.snapshot(kind as ApprovalKind, data, clientId, clientName);
     const token = randomBytes(32).toString('hex');
     const now = BigInt(Date.now());
     const recordId = randomBytes(16).toString('hex');
+    let updatedCalendar: Record<string,unknown> | undefined;
     await this.prisma.$transaction(async (db) => {
+      if (production) {
+        await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${targetId}))`;
+        const fresh = await db.document.findUnique({where:{collection_id:{collection:'calendars',id:targetId}}});
+        const c = fresh?.data as Record<string,any> | undefined;
+        if (!fresh || fresh.updatedAt !== target.updatedAt || c?.stage !== 'revisao_interna') throw new ConflictException('copy_changed_review_again');
+        const stamp = new Date().toISOString();
+        updatedCalendar = {...c,stage:'com_cliente',copyReviewedAt:stamp,copyReviewedBy:user.id,history:[...(c.history||[]),{k:'etapa',to:'com_cliente',at:stamp,by:user.id}]};
+        await db.document.update({where:{collection_id:{collection:'calendars',id:targetId}},data:{data:updatedCalendar as Prisma.InputJsonValue,updatedAt:now,updatedBy:user.id}});
+      }
       // Nova versão cancela somente convites pendentes do mesmo conteúdo.
       await db.clientApproval.updateMany({
         where: { kind, targetId, status: 'pending', revokedAt: null },
@@ -189,11 +220,12 @@ export class ClientApprovalService {
           id: recordId, tokenHash: hash(token), kind, targetId, clientId,
           title: snap.title, snapshot: snap as unknown as Prisma.InputJsonValue,
           status: 'pending', requestedBy: user.id,
-          sourceUpdatedAt: target.updatedAt, createdAt: now,
+          sourceUpdatedAt: production ? now : target.updatedAt, createdAt: now,
           expiresAt: now + 14n * 86_400_000n,
         },
       });
     });
+    if (updatedCalendar) this.events?.broadcast('calendars',targetId,updatedCalendar);
     return { id: recordId, token, expiresAt: Number(now + 14n * 86_400_000n) };
   }
 
