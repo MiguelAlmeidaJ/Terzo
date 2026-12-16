@@ -596,7 +596,7 @@ export class DocumentsController {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.write('retry: 3000\n\nevent: ready\ndata: {}\n\n');
     const client = { response: res, user: current.user, hash: current.hash };
-    this.events.add(client); req.on('close', () => this.events.remove(client));
+    this.events.add(client); res.on('close', () => this.events.remove(client));
   }
 
   @Get('users/profiles')
