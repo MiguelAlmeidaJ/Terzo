@@ -118,7 +118,7 @@ function tkRow(t,mid){if(isLeader()&&ui.tkDeleteMode)return `<label class="tk-it
  return `<button class="tk-it" data-act="task-open" data-id="${t.id}"><span class="t">${t.urgent?'<span class="tk-urg">⚠ Urgente</span>':''}${pr==='Alta'?'<span class="tk-urg" style="color:var(--high)">Alta</span>':''}${t.clientId&&(/calendário/i.test(t.title||'')||t.calendarId)?clientLogo(t.clientId,24):''}${esc(t.title)}</span><span class="tk-s ${fk}"><i></i>${TK_FL[fk]}</span>
   <span class="m"><span>${esc(t.clientId?cName(t.clientId):'Interno')}</span>${t.svcCat?`<span>${esc(tcName(t.svcCat))}</span>`:''}<span class="${late?'late':''}">${fk==='entregue'?'entregue '+fD(t.doneAt):t.due?(late?'atrasada · ':'prazo ')+fD(t.due):'sem prazo'}</span>${co.length?`<span>com ${esc(co.map(first).join(', '))}</span>`:''}</span></button>`}
 function vTarefasOps(){const lead=isLeader();const mm=myMember();
- const head=`<div class="head"><div><h1>Tarefas</h1><p>${lead?'Demandas da equipe por profissional: o que está aberto, em execução, aguardando aprovação ou em ajustes.':'As demandas atribuídas a você. Atualize o andamento e envie para aprovação quando terminar.'}</p></div>${lead?`<div class="row">${isAdmin()?'<button class="btn" data-act="tc-edit">Catálogo</button><button class="btn" data-act="tk-leaders">Liderança</button>':''}<button class="btn" data-act="tk-delete-mode">${ui.tkDeleteMode?'Sair da seleção':'Selecionar para excluir'}</button><button class="btn primary" data-act="task-new">+ Nova tarefa</button></div>`:''}</div>`;
+ const head=`<div class="head"><div><h1>Tarefas</h1><p>${lead?'Demandas da equipe por profissional: o que está aberto, em execução, aguardando aprovação ou em ajustes.':'As demandas atribuídas a você. Atualize o andamento e envie para aprovação quando terminar.'}</p></div>${lead?`<div class="row">${isAdmin()?'<button class="btn" data-act="tc-edit">Catálogo</button><button class="btn" data-act="tk-leaders">Liderança</button>':''}<button class="btn" data-act="tk-delete-mode">${ui.tkDeleteMode?'Sair da seleção':'Selecionar para excluir'}</button><button class="btn primary" data-act="task-new">+ Nova tarefa</button></div>`:myMember()?'<button class="btn primary" data-act="task-new">+ Nova tarefa</button>':''}</div>`;
  if(!lead&&!mm)return head+emptyBox('Vincule a sua conta para ver as suas tarefas','Escolha o seu nome no quadro “Conta não vinculada”.');
  const scope=S.todos.filter(t=>lead||tkMine(t));
  const base=scope.filter(t=>(ui.tqClient==='all'||(ui.tqClient==='int'?!t.clientId:t.clientId===ui.tqClient))&&(ui.tqPrio==='all'||(ui.tqPrio==='urg'?!!t.urgent:tkPrioOf(t)===ui.tqPrio))&&(ui.tqUrg==='all'||(ui.tqUrg==='urg')===!!t.urgent)&&(ui.tqCat==='all'||(ui.tqCat==='none'?!t.svcCat:t.svcCat===ui.tqCat))&&tkDueOk(t)&&(!lead||ui.tqWho==='all'||tkPeople(t).includes(ui.tqWho)));
@@ -178,7 +178,15 @@ function tcEditor(){if(!isAdmin())return;const L=tcat();
  <div class="mf"><button class="btn" data-act="tc-reset">Restaurar o padrão</button><span class="spacer"></span><button class="btn" data-act="close">Cancelar</button><button class="btn primary" data-act="tc-save">Salvar catálogo</button></div>`)}
 async function tcSaveCats(cats){const d=S.taskcatalog.find(x=>x.id==='main');await put('taskcatalog','main',{...(d||{}),cats,editedBy:myMember()?.id||''})}
 
-function taskForm(t,pre){if(!isLeader()){toast('Só a liderança cria e distribui tarefas.');return}
+function tkSelfForm(){
+ const mm=myMember();if(!mm||mm.disabled||ui.viewAs)return;
+ formModal({title:'Nova tarefa para mim',values:{due:ymd(addD(new Date(),3)),prioridade:'Normal'},fields:[
+ {k:'title',l:'Título da tarefa',req:1,full:1},{k:'clientId',l:'Cliente',t:'select',o:clientOpts(),empty:'Nenhum / interno'},
+ {k:'desc',l:'Descrição',t:'textarea',full:1},{k:'due',l:'Prazo de entrega',t:'date'},{k:'dueTime',l:'Horário limite',t:'time'},
+ {k:'prioridade',l:'Prioridade',t:'select',o:TK_PRIOS},{k:'refs',l:'Links de referência',t:'textarea',full:1}],
+ onSave:async v=>{const tid=uid();await put('todos',tid,{...v,title:String(v.title).trim(),assigneeId:mm.id,assigneeIds:[],status:'Aberto',createdAt:today(),openedAt:new Date().toISOString(),files:[]});toast('Tarefa criada para você. Envie para aprovação ao concluir.');}});
+}
+function taskForm(t,pre){if(!isLeader()){if(t||!myMember()||ui.viewAs){toast('Só a liderança edita e distribui tarefas.');return}return tkSelfForm()}
  const isNew=!t;const mm=myMember();t=t||{status:'Aberto',assigneeId:'',due:ymd(addD(new Date(),3)),...(pre||{})};
  const projs=S.projects.filter(p=>!projDone(p)||p.id===t.projectId);const team=S.members.filter(m=>m.area!=='Comercial'||tkPeople(t).includes(m.id)).sort((a,b)=>a.name.localeCompare(b.name,'pt'));
  const legacy=!isNew&&!t.svcCat;const cats=tcat();
@@ -286,13 +294,13 @@ async function fileDl(b,asset,name){const t0=b.innerHTML;b.disabled=true;b.inner
  b.innerHTML=label;setTimeout(()=>{if(document.body.contains(b)){b.disabled=false;b.innerHTML=t0}},2500)}
 function crAfter(){if(ui.view!=='criativos')return;document.querySelectorAll('#main .gallery > .cr').forEach(b=>{const c=byId('creatives',b.dataset.id);if(!c)return;const w=document.createElement('div');w.className='cr-w';b.replaceWith(w);w.appendChild(b);
  w.insertAdjacentHTML('beforeend','<div class="cr-acts">'+(c.assetId?`<button class="cr-dl" data-act="cr-dl" data-id="${esc(c.id)}" aria-label="Baixar o arquivo original de ${esc(c.title||'criativo')}">${DL_ICO}Baixar</button>`:c.link?`<a class="cr-dl" href="${esc(c.link)}" target="_blank" rel="noopener">Abrir link ↗</a>`:'')+(isAdmin()?`<button class="cr-dl cr-x" data-act="ap-del" data-id="${esc(c.id)}" aria-label="Excluir ${esc(c.title||'criativo')}">Excluir</button>`:'')+'</div>')})}
-function opsAfter(){try{crAfter()}catch(e){}if(!isLeader())document.querySelectorAll('#main [data-act="task-new"]').forEach(x=>x.remove())}
+function opsAfter(){try{crAfter()}catch(e){}}
 
 /* ---------- eventos ---------- */
 document.addEventListener('change',e=>{if(e.target.id==='f_svcCat'){tcSync();return}const k=e.target.dataset?.tq;if(k){ui[k]=e.target.value;refresh()}});
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,id=b.dataset.id,v=b.dataset.v;
  const stop=()=>{e.stopPropagation();e.preventDefault()};
- if(a==='task-new'||a==='task-edit'){if(!isLeader()){stop();toast('Só a liderança cria e edita tarefas.');return}return}
+ if(a==='task-new'||a==='task-edit'){if(!isLeader()&&(a==='task-edit'||!myMember()||ui.viewAs)){stop();toast('Só a liderança edita e distribui tarefas.');return}return}
  if(a==='task-status'){stop();return}
  if(a==='task-done'){const t=byId('todos',id);if(!t)return;if(isLeader()&&!(tkMine(t)&&!isAdmin()&&tkFk(t)==='aprovacao'))return;stop();
   const fk=tkFk(t);if(!tkMine(t)){toast('Só os responsáveis movimentam esta tarefa.');return}
