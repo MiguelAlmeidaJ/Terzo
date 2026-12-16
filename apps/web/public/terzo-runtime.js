@@ -30,12 +30,22 @@ var subs=new Map();   /* coleção -> {cache:Map, loaded:bool, loading:Promise, 
 var es=null,down=false;
 function snap(s,flt){var docs=[];s.cache.forEach(function(d,id){if(flt&&!flt(d))return;docs.push({id:id,exists:true,data:function(){return JSON.parse(JSON.stringify(d))}})});return{docs:docs,size:docs.length,empty:!docs.length}}
 function emit(coll){var s=subs.get(coll);if(!s||!s.loaded)return;s.listeners.forEach(function(l){try{l.cb(snap(s,l.flt))}catch(e){console.error(e)}})}
-function load(coll){var s=subs.get(coll);s.loading=api('/api/db?coll='+encodeURIComponent(coll)).then(function(j){s.cache=new Map(j.docs.map(function(d){return[d.id,d.data]}));s.loaded=true;emit(coll)}).catch(function(e){s.listeners.forEach(function(l){l.err&&l.err(e)})});return s.loading}
+function load(coll){var s=subs.get(coll);if(!s||s.loading)return s&&s.loading;var revision=s.rev||0;
+ s.loading=api('/api/db?coll='+encodeURIComponent(coll),{headers:{'Cache-Control':'no-cache'}}).then(function(j){
+  if((s.rev||0)!==revision&&s.loaded)return;
+  var next=new Map(j.docs.map(function(d){return[d.id,d.data]}));var changed=!s.loaded||next.size!==s.cache.size;
+  if(!changed)next.forEach(function(v,k){if(JSON.stringify(v)!==JSON.stringify(s.cache.get(k)))changed=true});
+  s.cache=next;s.loaded=true;if(changed)emit(coll)
+ }).catch(function(e){s.listeners.forEach(function(l){l.err&&l.err(e)})}).finally(function(){s.loading=null});return s.loading}
+function syncActive(){var entries=Array.from(subs.entries()).filter(function(x){return x[1].listeners.size&&!x[1].loading});return entries.reduce(function(p,x){return p.then(function(){return load(x[0])})},Promise.resolve())}
+var syncRunning=false;
+function syncTick(){if(syncRunning)return;syncRunning=true;syncActive().finally(function(){syncRunning=false})}
 function ensureStream(){if(es)return;es=new EventSource('/api/events');
- es.addEventListener('doc',function(ev){var m=JSON.parse(ev.data);var s=subs.get(m.coll);if(!s)return;if(m.data===null)s.cache.delete(m.id);else s.cache.set(m.id,m.data);emit(m.coll)});
- es.addEventListener('ready',function(){if(down){down=false;subs.forEach(function(s,coll){if(s.listeners.size)load(coll)});window.dispatchEvent(new Event('online'))}});
+ es.addEventListener('doc',function(ev){var m=JSON.parse(ev.data);var s=subs.get(m.coll);if(!s)return;s.rev=(s.rev||0)+1;if(m.data===null)s.cache.delete(m.id);else s.cache.set(m.id,m.data);emit(m.coll)});
+ es.addEventListener('ready',function(){down=false;syncTick();window.dispatchEvent(new Event('online'))});
  es.addEventListener('logout',function(){location.href='/login?expirada=1'});
- es.onerror=function(){if(!down){down=true;window.dispatchEvent(new Event('offline'))}}}
+ es.onerror=function(){if(!down){down=true;window.dispatchEvent(new Event('offline'))}syncTick()};
+ setInterval(syncTick,10000);window.addEventListener('focus',syncTick);document.addEventListener('visibilitychange',function(){if(!document.hidden)syncTick()})}
 var CMP={'>=':function(a,b){return a>=b},'<=':function(a,b){return a<=b},'>':function(a,b){return a>b},'<':function(a,b){return a<b},'==':function(a,b){return a===b},'!=':function(a,b){return a!==b}};
 function collection(coll,flt){return{
  where:function(f,op,v){var c=CMP[op];var prev=flt;return collection(coll,function(d){return(!prev||prev(d))&&d[f]!=null&&c(d[f],v)})},
@@ -44,9 +54,9 @@ function collection(coll,flt){return{
   var l={cb:cb,err:errCb,flt:flt};s.listeners.add(l);if(s.loaded)setTimeout(function(){if(s.listeners.has(l))cb(snap(s,flt))},0);else if(!s.loading)load(coll);
   return function(){s.listeners.delete(l)}},
  doc:function(id){return{
-  set:async function(data){var result=await api('/api/db/set',{method:'POST',json:{coll:coll,id:id,data:data}});var s=subs.get(coll);if(s){s.cache.set(id,JSON.parse(JSON.stringify(result.data||data)));emit(coll)}},
+  set:async function(data){var result=await api('/api/db/set',{method:'POST',json:{coll:coll,id:id,data:data}});var s=subs.get(coll);if(s){s.rev=(s.rev||0)+1;s.cache.set(id,JSON.parse(JSON.stringify(result.data||data)));emit(coll)}},
   update:async function(patch){var s=subs.get(coll);var cur=s&&s.cache.get(id)||{};return this.set(Object.assign({},cur,patch))},
-  delete:async function(){await api('/api/db/delete',{method:'POST',json:{coll:coll,id:id}});var s=subs.get(coll);if(s){s.cache.delete(id);emit(coll)}}}}}}
+  delete:async function(){await api('/api/db/delete',{method:'POST',json:{coll:coll,id:id}});var s=subs.get(coll);if(s){s.rev=(s.rev||0)+1;s.cache.delete(id);emit(coll)}}}}}}
 var db={collection:function(p){return collection(String(p))},doc:function(p){var i=String(p).lastIndexOf('/');return collection(String(p).slice(0,i)).doc(String(p).slice(i+1))}};
 
 /* ---------------- arquivos ---------------- */
