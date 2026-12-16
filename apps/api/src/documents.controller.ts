@@ -435,6 +435,30 @@ export class DocumentsController {
     const before = beforeRow?.data as Record<string, any> | undefined;
     const nowServer = new Date().toISOString();
     if (collection === 'todos') {
+      if (this.access.level(user) < 3) {
+        const member = user.memberId ? await this.prisma.document.findUnique({where:{collection_id:{collection:'members',id:user.memberId}}}) : null;
+        const profile = member?.data as Record<string,any> | undefined;
+        if (!profile || profile.disabled || profile.accountId !== user.id) throw new ForbiddenException('task_member_required');
+        const leader = profile.leader === true || profile.admin === true;
+        if (!leader) {
+          if (!before) {
+            if (data.assigneeId !== user.memberId || (Array.isArray(data.assigneeIds) && data.assigneeIds.some((v:unknown)=>v!==user.memberId)) || data.status !== 'Aberto' || data.calendarId || data.calId || data.projectId)
+              throw new ForbiddenException('members_can_only_create_own_open_tasks');
+          } else {
+            const assigned = before.assigneeId===user.memberId || (Array.isArray(before.assigneeIds) && before.assigneeIds.includes(user.memberId));
+            if (!assigned) throw new ForbiddenException('task_not_assigned_to_member');
+            for (const key of ['assigneeId','assigneeIds','calendarId','calId','projectId','execFor','designerId','videoEditorId','editor2Id']) {
+              if (JSON.stringify(data[key]??null)!==JSON.stringify(before[key]??null)) throw new ForbiddenException('only_leadership_can_reassign_tasks');
+            }
+            const from=String(before.status||'Aberto'), to=String(data.status||from);
+            if (from!==to) {
+              const allowed = (['Aberto','Em execução','Em ajustes','Aguardando cliente'].includes(from) && ['Em execução','Aguardando aprovação','Aguardando cliente'].includes(to));
+              if (!allowed) throw new ForbiddenException('only_leadership_can_close_tasks');
+            }
+            if (['Concluída','Aprovado','Entregue'].includes(from)) throw new ForbiddenException('only_leadership_can_edit_closed_tasks');
+          }
+        }
+      }
       // O formulário atual é opt-in: tarefas antigas sem execFor continuam editáveis.
       if (data.execFor !== undefined) {
         if (!['designer', 'editor', 'editor2', 'outro'].includes(data.execFor)) throw new BadRequestException('invalid_task_route');
